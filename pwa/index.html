@@ -19,7 +19,7 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <div class="brand"><img src="assets/jean-luc.png" alt="Avatar digital de Jean Luc"><div><b>JEAN LUC</b><small>Central de desenvolvimento</small></div></div>
 <nav class="nav" aria-label="Navegação"><a href="#inicio"><span class="nav-icon">⌂</span>Visão geral</a><a href="#projetos"><span class="nav-icon">▣</span>Projetos</a><a href="#nova-missao"><span class="nav-icon">＋</span>Nova missão</a><a href="#missoes"><span class="nav-icon">▤</span>Minhas missões</a><a href="#conexao"><span class="nav-icon">↗</span>Conexão e resultados</a></nav>
 <div class="status"><span class="dot"></span>Modo supervisionado</div><p class="hint" id="pwaStatus" role="status"></p>
-<div class="side-footer">MARINA MARTINS COSTA<br>Criação e desenvolvimento · 2026<br>Interface candidata 0.2</div>
+<div class="side-footer">MARINA MARTINS COSTA<br>Criação e desenvolvimento · 2026<br>Interface candidata 0.3</div>
 </aside>
 <main class="main" id="inicio">
 <div class="top"><div class="crumb">Jean Luc &nbsp;/&nbsp; <strong>Espaço de trabalho</strong></div><div class="top-right"><span class="tag">Sem execução automática</span><button class="secondary btnsm" type="button" id="installPwa">Instalar app</button><button class="subtle btnsm" type="button" id="updatePwa">Atualizar agora</button></div></div>
@@ -48,8 +48,8 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <li class="step"><div class="stepnum">4</div><div><b>Autorização de Marina</b><p>Decisão expressa, por versão e por projeto.</p></div></li>
 <li class="step"><div class="stepnum">5</div><div><b>Aplicação e publicação</b><p>Somente em ambiente autorizado, fora do protótipo.</p></div></li>
 </ol></section>
-<section class="card" id="conexao"><h2>Conexão e resultados</h2><div class="statuscard" id="cloudStatus"><p><strong>Conexão não estabelecida</strong></p><p>Nenhuma consulta automática. Importe um resultado do executor supervisionado para consultar o seu conteúdo.</p></div>
-<div class="row" style="margin-top:13px"><a href="https://github.com/marinamartinsquimica-beep/jean-luc/actions" class="secondary" target="_blank" rel="noopener noreferrer">Abrir GitHub Actions ↗</a><button id="importStatus" type="button" class="subtle">Importar resultado</button></div><input id="statusFile" type="file" accept=".json,application/json" class="hide"><p class="message" id="statusMsg" role="status"></p></section>
+<section class="card" id="conexao"><h2>Conexão e resultados</h2><div class="statuscard" id="cloudStatus"><p><strong>Conexão não estabelecida</strong></p><p>Nenhuma conexão automática. Abra o núcleo privado pelo GitHub autenticado ou importe um resultado da execução.</p></div>
+<div class="row" style="margin-top:13px"><a href="https://github.com/marinamartinsquimica-beep/jean-luc/actions/workflows/jean-luc-autonomia.yml" class="secondary" target="_blank" rel="noopener noreferrer">Abrir núcleo privado ↗</a><button id="importStatus" type="button" class="subtle">Importar resultado</button></div><input id="statusFile" type="file" accept=".json,.zip,application/json,application/zip" class="hide"><p class="message" id="statusMsg" role="status"></p></section>
 </div></div>
 <footer class="foot">JEAN LUC · MARINA MARTINS COSTA — 2026</footer>
 </main></div>
@@ -83,7 +83,35 @@ $('addProject').onclick=()=>{$('projectForm').reset();msg('projectMsg','');$('pr
 $('cancelProject').onclick=()=>$('projectDialog').close();
 $('projectForm').onsubmit=e=>{e.preventDefault();const name=$('projectName').value.trim();if(!name||state.projects.some(p=>p.name.toLowerCase()===name.toLowerCase()))return msg('projectMsg','Escolha um nome novo.',true);const p={id:uid(),name};state.projects.push(p);state.selectedProject=p.id;save();refreshProjects();$('projectDialog').close()};
 $('importStatus').onclick=()=>$('statusFile').click();
-$('statusFile').onchange=async()=>{const file=$('statusFile').files[0];if(!file)return;try{if(file.size>2*1024*1024)throw Error('Arquivo acima do limite');const r=JSON.parse(await file.text());if(!r||r.modo!=='nuvem_supervisionada'||typeof r.versao!=='string'||!['status','preparar'].includes(r.operacao)||r.publicado!==false||r.radar_alterado!==false)throw Error('Resultado incompatível com o contrato privado');const box=$('cloudStatus');box.replaceChildren(text('strong','Resultado importado — não verificado ao vivo'),text('p','Versão relatada: '+r.versao+' · operação: '+r.operacao),text('p','Memória relatada: '+String(r.memoria||'não informada')),text('p','Missões relatadas: '+(Number.isSafeInteger(r.missoes)?r.missoes:'não informado')),text('p','Publicação relatada: não realizada'));if(r.candidato){box.append(text('pre',JSON.stringify(r.candidato,null,2)))}msg('statusMsg','Arquivo lido localmente. Autenticidade e atualização não confirmadas.');}catch(e){msg('statusMsg',e.message,true)}finally{$('statusFile').value=''}};
+function resultadoAutonomia(r){
+ if(!r||typeof r!=='object'||r.publicado!==false||r.radar_alterado!==false)return false;
+ const estados=['bloqueado','bloqueado_pelo_modelo','aguardando_revisao_humana','reprovado','isolamento_indisponivel','tempo_excedido'];
+ return typeof r.missao==='string'&&typeof r.projeto==='string'&&typeof r.modelo==='string'&&estados.includes(r.estado)&&r.homologado===false&&Array.isArray(r.tentativas)&&r.tentativas.length>=1&&r.tentativas.length<=2;
+}
+function resultadoRevisao(r){return r&&r.modo==='nuvem_supervisionada'&&r.operacao==='revisar'&&r.publicado===false&&r.radar_alterado===false&&r.estado==='aprovada'&&Number.isSafeInteger(r.experiencia)&&typeof r.reutilizavel==='boolean'}
+function resultadoLegado(r){return r&&r.modo==='nuvem_supervisionada'&&typeof r.versao==='string'&&['status','preparar'].includes(r.operacao)&&r.publicado===false&&r.radar_alterado===false}
+async function lerResultado(file){
+ if(/\.zip$/i.test(file.name)){
+  const pack=await zipFiles(file);const matches=pack.files.filter(x=>x.path==='resultado.json');
+  if(matches.length!==1||matches[0].size>2*1024*1024)throw Error('ZIP sem resultado.json único e válido.');
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await matches[0].read()));
+ }
+ if(file.size>2*1024*1024)throw Error('Arquivo acima do limite');
+ return JSON.parse(await file.text());
+}
+function renderResultado(r){
+ const box=$('cloudStatus');
+ if(resultadoAutonomia(r)){
+  const status={bloqueado:'Bloqueada',bloqueado_pelo_modelo:'Bloqueada pelo modelo',aguardando_revisao_humana:'Teste do candidato aprovado; aguardando revisão',reprovado:'Candidato reprovado',isolamento_indisponivel:'Ambiente isolado indisponível',tempo_excedido:'Tempo excedido'};
+  box.replaceChildren(text('strong','Missão privada — resultado importado'),text('p','Projeto: '+r.projeto),text('p','Modelo: '+r.modelo),text('p','Situação: '+status[r.estado]),text('p','Tentativas: '+r.tentativas.length),text('p','Homologação integral: não realizada'),text('p','Produção preservada segundo o relatório'));
+  for(const t of r.tentativas){const code=t?.falha?.codigo, http=t?.falha?.http; if(typeof code==='string'&&/^[A-Z_]{1,70}$/.test(code))box.append(text('p','Diagnóstico: '+code+(Number.isInteger(http)?' (HTTP '+http+')':'')));else if(typeof t?.erro_tipo==='string')box.append(text('p','Falha: '+t.erro_tipo.slice(0,80)))}
+  box.append(text('p','ID: '+r.missao));return;
+ }
+ if(resultadoRevisao(r)){box.replaceChildren(text('strong','Revisão de experiência — resultado importado'),text('p','Experiência: '+r.experiencia),text('p','Situação: aprovada no relatório'),text('p','Reutilização entre projetos: '+(r.reutilizavel?'autorizada':'não autorizada')),text('p','Promoção do checkpoint e atualização ao vivo não confirmadas'));return}
+ if(resultadoLegado(r)){box.replaceChildren(text('strong','Resultado importado — não verificado ao vivo'),text('p','Versão relatada: '+r.versao+' · operação: '+r.operacao),text('p','Memória relatada: '+String(r.memoria||'não informada')),text('p','Missões relatadas: '+(Number.isSafeInteger(r.missoes)?r.missoes:'não informado')),text('p','Publicação relatada: não realizada'));if(r.candidato)box.append(text('pre',JSON.stringify(r.candidato,null,2)));return}
+ throw Error('Resultado incompatível com o contrato privado');
+}
+$('statusFile').onchange=async()=>{const file=$('statusFile').files[0];if(!file)return;try{renderResultado(await lerResultado(file));msg('statusMsg','Resultado local; autenticidade e atualização não confirmadas. Nenhum arquivo enviado ou código executado.')}catch(e){msg('statusMsg',e.message,true)}finally{$('statusFile').value=''}};
 $('cancelTechnical').onclick=()=>$('technicalDialog').close();
 function safeRelative(p){const parts=p.split('/');const denied=/secret|credential|token|password|senha|(^|[_.-])key([_.-]|$)|prompt_mestre/i;const protectedNames=new Set(['autoria.txt','integridade.json','jean_luc.py','executor_jl02.py','inteligencia.py','agents.md']);return p.length<=240&&/\.(py|json|md|txt|js|css|html|csv)$/i.test(p)&&parts.every(x=>/^[A-Za-z0-9_-][A-Za-z0-9_. -]*$/.test(x)&&!/[ .]$/.test(x)&&!denied.test(x)&&!protectedNames.has(x.toLowerCase())&&!/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(x))}
 async function readUtf8(file){if(!file||file.size>512*1024)throw Error('Cada arquivo deve ter até 512 KiB.');const raw=await file.arrayBuffer();const t=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw);if(t.includes('\0'))throw Error('Arquivo binário não permitido.');return t}
