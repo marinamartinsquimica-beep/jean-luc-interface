@@ -1,0 +1,42 @@
+# MARINA MARTINS COSTA — 2026
+name: Jean Luc - Publicar somente interface PWA
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: 'Confirmo publicação apenas da interface PWA, sem dados privados'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: jean-luc-pages
+  cancel-in-progress: false
+jobs:
+  publicar:
+    if: inputs.confirmar == true
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir escopo permitido
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          expected = {'index.html','manifest.webmanifest','projects.js','pwa.js','service-worker.js','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'}
+          root = Path('pwa')
+          actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+          assert actual == expected and not any(p.is_symlink() for p in root.rglob('*'))
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pwa
+      - uses: actions/deploy-pages@v4
+        id: deployment
