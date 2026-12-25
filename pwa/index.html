@@ -22,9 +22,9 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <body><div class="shell">
 <aside class="side">
 <div class="brand"><img src="assets/jean-luc.png" alt="Avatar digital de Jean Luc"><div><b>JEAN LUC</b><small>Central de desenvolvimento</small></div></div>
-<nav class="nav" aria-label="Navegação"><a href="#inicio"><span class="nav-icon">⌂</span>Visão geral</a><a href="#competencias"><span class="nav-icon">↗</span>Conectar Jean Luc</a><a href="#github-projetos"><span class="nav-icon">▣</span>Área de trabalho</a><a href="#jlProgressCard"><span class="nav-icon">◉</span>Execução e progresso</a><a href="#jlReviewPanel"><span class="nav-icon">✓</span>Revisão e autorização</a><a href="#jlHistory"><span class="nav-icon">▤</span>Histórico de execuções</a><a href="#projetos"><span class="nav-icon">＋</span>Projetos e rascunhos locais</a><a href="#conexao"><span class="nav-icon">↗</span>Resultados importados</a></nav>
+<nav class="nav" aria-label="Navegação"><a href="#inicio"><span class="nav-icon">⌂</span>Visão geral</a><a href="#competencias"><span class="nav-icon">↗</span>Conectar Jean Luc</a><a href="#github-projetos"><span class="nav-icon">▣</span>Área de trabalho</a><a href="#jlProgressCard"><span class="nav-icon">◉</span>Execução e progresso</a><a href="#jlReviewPanel"><span class="nav-icon">✓</span>Revisão e autorização</a><a href="#jlHistory"><span class="nav-icon">▤</span>Histórico de execuções</a><a href="#auto-extensoes"><span class="nav-icon">★</span>Minhas extensões</a><a href="#projetos"><span class="nav-icon">＋</span>Projetos e rascunhos locais</a><a href="#conexao"><span class="nav-icon">↗</span>Resultados importados</a></nav>
 <div class="status"><span class="dot"></span>Modo supervisionado</div><p class="hint" id="pwaStatus" role="status"></p>
-<div class="side-footer">MARINA MARTINS COSTA<br>Criação e desenvolvimento · 2026<br>Interface 0.6</div>
+<div class="side-footer">MARINA MARTINS COSTA<br>Criação e desenvolvimento · 2026<br>Interface 0.7</div>
 </aside>
 <main class="main" id="inicio">
 <div class="top"><div class="crumb">Jean Luc &nbsp;/&nbsp; <strong>Espaço de trabalho</strong></div><div class="top-right"><span class="tag">Sem execução automática</span><button class="secondary btnsm" type="button" id="installPwa">Instalar app</button><button class="subtle btnsm" type="button" id="updatePwa">Atualizar agora</button></div></div>
@@ -47,7 +47,7 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <div class="work-grid"><div class="workflow-box"><h3><span class="phase-icon">A</span> Selecionar projeto e arquivo</h3><div class="row"><button type="button" class="primary" id="jlRepoList" disabled>Listar repositórios autorizados</button></div>
 <div class="field"><label for="jlRepoSelect">Repositório autorizado</label><select id="jlRepoSelect" disabled><option value="">Liste os repositórios</option></select></div>
 <button type="button" class="secondary" id="jlRepoOpen" disabled>Inspecionar projeto selecionado</button>
-<div id="jlRepoInfo" class="statuscard" style="margin-top:10px">Nenhum projeto inspecionado.</div>
+<p class="hint">Selecione Jean Luc · automelhoria para criar ou ajustar seus próprios botões e abas declarativos, sem modificar as proteções.</p><div id="jlRepoInfo" class="statuscard" style="margin-top:10px">Nenhum projeto inspecionado.</div>
 <div class="field"><label for="jlRepoFile">Arquivo da versão inspecionada</label><select id="jlRepoFile" disabled><option value="">Selecione um projeto</option></select></div>
 <button type="button" class="secondary" id="jlRepoRead" disabled>Ler e validar arquivo</button>
 <div id="jlRepoFileInfo" class="statuscard" style="margin-top:10px">Nenhum arquivo selecionado.</div>
@@ -55,7 +55,7 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <div class="field"><label for="jlRepoName">Nome do repositório novo</label><input id="jlRepoName" maxlength="100" placeholder="meu-novo-projeto" autocomplete="off"></div>
 <div class="field"><label for="jlRepoDescription">Descrição (opcional)</label><input id="jlRepoDescription" maxlength="250"></div>
 <button id="jlRepoCreate" type="button" class="primary" disabled>Criar repositório privado</button>
-</details></div><div class="workflow-box"><h3><span class="phase-icon">B</span> Definir missão</h3><p class="hint">Inspecione o projeto e selecione um arquivo. Nesta etapa o candidato é gerado para um arquivo textual de até 12 KB, sem escrever no repositório original. Arquivos maiores exigem ampliação da técnica de edição.</p>
+</details></div><div class="workflow-box"><h3><span class="phase-icon">B</span> Definir missão</h3><p class="hint">Inspecione o projeto e selecione um arquivo. Nesta etapa o candidato é gerado para um arquivo textual de até 900 KiB, sem escrever no repositório original. Formatos: JS, PY, JSON, MD e TXT. Acima de 12 KB, envia só janelas selecionadas e valida âncoras no arquivo integral.</p>
 <div class="field"><label for="jlEditGoal">O que Jean Luc deve corrigir ou desenvolver?</label><textarea id="jlEditGoal" maxlength="2000" placeholder="Objetivo específico"></textarea></div>
 <div class="field"><label for="jlEditCriteria">Critérios operacionais de aceitação (uma linha por critério)</label><textarea id="jlEditCriteria" maxlength="2000" placeholder="O que você verificará no teste?"></textarea></div>
 <label class="check"><input type="checkbox" id="jlEditTwo" checked> Permitir uma segunda tentativa de modelo apenas se houver falha recuperável.</label>
@@ -74,7 +74,7 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <p class="hint">O candidato só é aplicado após teste aprovado e restauração verificada. A publicação em produção é uma operação separada e nunca automática. O Radar continua protegido pelo processo de publicação seletiva.</p>
 </section>
 <details id="jlHistory" class="history-panel"><summary>Histórico de execuções</summary><div id="jlExecutionHistory" class="list"><p class="hint">Os resultados anteriores aparecerão aqui.</p></div></details><div class="statuscard"><strong>Regras de todos os projetos</strong><p>Restauração verificada antes de alterar; candidato e testes específicos; publicação somente após autorização expressa. O Jean Luc deverá tentar corrigir falhas e só pedir intervenção humana diante de bloqueio real.</p></div>
-</section><h2 class="section-title secondary-heading">Projetos locais e demais ferramentas</h2><div class="legacy-layout"><div>
+</section><section class="card" id="auto-extensoes"><div class="section-head"><h2>Extensões próprias do Jean Luc</h2><span class="pill">Automelhoria supervisionada</span></div><p class="hint">Botões e abas declarativos aprovados. Somente ações existentes; nenhuma execução ou publicação automática.</p><div id="jlExtensions" class="row"></div></section><h2 class="section-title secondary-heading">Projetos locais e demais ferramentas</h2><div class="legacy-layout"><div>
 <section class="card" id="projetos" style="margin-bottom:20px"><div class="section-head"><h2 style="margin:0">Projetos</h2><span class="pill" id="workspaceState">Nenhum arquivo carregado</span></div>
 <div class="project-actions">
 <button type="button" class="project-action" id="loadLocal"><span class="project-symbol">▣</span><b>Do computador</b><small>Selecionar uma pasta ou ZIP</small></button>
