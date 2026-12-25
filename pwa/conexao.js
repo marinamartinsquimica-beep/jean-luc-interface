@@ -195,7 +195,7 @@ function registry(raw){
 }
 async function renderExtensions(){
  const out=$id('jlExtensions');if(!out)return;
- try{const r=await fetch('./extensoes.json',{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Registro indisponível');const entries=registry(await r.json());out.replaceChildren();
+ try{const r=await fetch('./extensoes.json?v=0.8.1',{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Registro indisponível');const entries=registry(await r.json());out.replaceChildren();
   if(!entries.length){out.append(el('p','Nenhuma extensão própria aprovada ainda.'));return;}
   for(const e of entries)out.append(makeExtensionNode(document,e));
  }catch(e){txt('jlExtensions','Extensões indisponíveis; o núcleo permanece protegido.');}
