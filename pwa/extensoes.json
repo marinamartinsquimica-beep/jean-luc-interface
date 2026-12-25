@@ -1,1 +1,12 @@
-{"schema":"jl-extensoes-ui-v1","extensoes":[]}
+{
+  "schema": "jl-extensoes-ui-v1",
+  "extensoes": [
+    {
+      "id": "historico-rapido-001",
+      "tipo": "botao",
+      "titulo": "Histórico rápido",
+      "descricao": "Abre o histórico de execuções já registrado",
+      "acao": "jlHistory"
+    }
+  ]
+}
