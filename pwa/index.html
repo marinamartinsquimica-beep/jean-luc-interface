@@ -17,9 +17,9 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <body><div class="shell">
 <aside class="side">
 <div class="brand"><img src="assets/jean-luc.png" alt="Avatar digital de Jean Luc"><div><b>JEAN LUC</b><small>Central de desenvolvimento</small></div></div>
-<nav class="nav" aria-label="Navegação"><a href="#inicio"><span class="nav-icon">⌂</span>Visão geral</a><a href="#projetos"><span class="nav-icon">▣</span>Projetos</a><a href="#nova-missao"><span class="nav-icon">＋</span>Nova missão</a><a href="#missoes"><span class="nav-icon">▤</span>Minhas missões</a><a href="#conexao"><span class="nav-icon">↗</span>Conexão e resultados</a><a href="#competencias"><span class="nav-icon">★</span>Competências</a></nav>
+<nav class="nav" aria-label="Navegação"><a href="#inicio"><span class="nav-icon">⌂</span>Visão geral</a><a href="#projetos"><span class="nav-icon">▣</span>Projetos</a><a href="#nova-missao"><span class="nav-icon">＋</span>Nova missão</a><a href="#missoes"><span class="nav-icon">▤</span>Minhas missões</a><a href="#conexao"><span class="nav-icon">↗</span>Conexão e resultados</a><a href="#competencias"><span class="nav-icon">★</span>Competências</a><a href="#github-projetos"><span class="nav-icon">↗</span>Repositórios GitHub</a></nav>
 <div class="status"><span class="dot"></span>Modo supervisionado</div><p class="hint" id="pwaStatus" role="status"></p>
-<div class="side-footer">MARINA MARTINS COSTA<br>Criação e desenvolvimento · 2026<br>Interface 0.4</div>
+<div class="side-footer">MARINA MARTINS COSTA<br>Criação e desenvolvimento · 2026<br>Interface 0.5</div>
 </aside>
 <main class="main" id="inicio">
 <div class="top"><div class="crumb">Jean Luc &nbsp;/&nbsp; <strong>Espaço de trabalho</strong></div><div class="top-right"><span class="tag">Sem execução automática</span><button class="secondary btnsm" type="button" id="installPwa">Instalar app</button><button class="subtle btnsm" type="button" id="updatePwa">Atualizar agora</button></div></div>
@@ -59,6 +59,33 @@ dialog{border:1px solid #d5e1eb;border-radius:15px;max-width:540px;width:calc(10
 <div class="row" style="margin-top:12px"><button type="button" class="secondary" id="jlRefresh" disabled>Atualizar memória</button><button type="button" class="primary" id="jlRunStatus" disabled>Verificar memória na nuvem</button><button type="button" class="secondary" id="jlRunSkill" disabled>Testar competência aprovada</button></div>
 <p class="hint">Os testes privados usam dados fictícios e não publicam, não alteram projetos reais e não chamam modelos. Missões completas continuam como rascunhos locais até a próxima integração.</p>
 <div id="jlPrivateRun" class="statuscard" role="status" style="margin-top:10px">Nenhuma execução solicitada.</div><button type="button" id="jlCheckRun" class="secondary" disabled style="margin-top:6px">Atualizar execução</button>
+</section><section class="card" id="github-projetos" style="margin-top:20px;margin-bottom:20px">
+<div class="section-head"><h2 style="margin:0">Projetos autorizados no GitHub</h2><span class="pill" id="jlRepoState">Aguardando conexão</span></div>
+<p class="hint">O Jean Luc consulta a instalação privada do GitHub App. Só aparecem repositórios autorizados; seu núcleo e sua interface são protegidos. A inspeção não altera projetos.</p>
+<div class="row"><button type="button" class="primary" id="jlRepoList" disabled>Listar repositórios autorizados</button><button type="button" class="secondary" id="jlRepoCheck" disabled>Atualizar operação</button></div>
+<div class="field"><label for="jlRepoSelect">Repositório autorizado</label><select id="jlRepoSelect" disabled><option value="">Liste os repositórios</option></select></div>
+<button type="button" class="secondary" id="jlRepoOpen" disabled>Inspecionar projeto selecionado</button>
+<div id="jlRepoInfo" class="statuscard" style="margin-top:10px">Nenhum projeto inspecionado.</div>
+<div class="field"><label for="jlRepoFile">Arquivo da versão inspecionada</label><select id="jlRepoFile" disabled><option value="">Selecione um projeto</option></select></div>
+<button type="button" class="secondary" id="jlRepoRead" disabled>Ler e validar arquivo</button>
+<div id="jlRepoFileInfo" class="statuscard" style="margin-top:10px">Nenhum arquivo selecionado.</div>
+<h3 style="margin-top:20px">Criar projeto no GitHub</h3><p class="hint">Criação privada, sem publicação. Requer a permissão Repository creation da GitHub App; novos repositórios precisam ser autorizados na instalação.</p>
+<div class="field"><label for="jlRepoName">Nome do repositório novo</label><input id="jlRepoName" maxlength="100" placeholder="meu-novo-projeto" autocomplete="off"></div>
+<div class="field"><label for="jlRepoDescription">Descrição (opcional)</label><input id="jlRepoDescription" maxlength="250"></div>
+<button id="jlRepoCreate" type="button" class="primary" disabled>Criar repositório privado</button>
+<p id="jlRepoMessage" role="status" class="message"></p><div id="jlRepoRun" role="status" class="statuscard">Nenhuma operação solicitada.</div>
+<div class="statuscard"><strong>Regras de todos os projetos</strong><p>Restauração verificada antes de alterar; candidato e testes específicos; publicação somente após autorização expressa. O Jean Luc deverá tentar corrigir falhas e só pedir intervenção humana diante de bloqueio real.</p></div>
+<h3 style="margin-top:20px">Missão de edição</h3><p class="hint">Inspecione o projeto e selecione um arquivo. Nesta etapa o candidato é gerado para um arquivo textual de até 12 KB, sem escrever no repositório original. Arquivos maiores exigem ampliação da técnica de edição.</p>
+<div class="field"><label for="jlEditGoal">O que Jean Luc deve corrigir ou desenvolver?</label><textarea id="jlEditGoal" maxlength="2000" placeholder="Objetivo específico"></textarea></div>
+<div class="field"><label for="jlEditCriteria">Critérios operacionais de aceitação (uma linha por critério)</label><textarea id="jlEditCriteria" maxlength="2000" placeholder="O que você verificará no teste?"></textarea></div>
+<label class="check"><input type="checkbox" id="jlEditTwo" checked> Permitir uma segunda tentativa de modelo apenas se houver falha recuperável.</label>
+<button id="jlEditPropose" class="primary" type="button" disabled>Preparar candidato com Jean Luc</button>
+<div class="statuscard" id="jlEditInfo" style="margin-top:12px">Nenhum candidato preparado.</div>
+<pre id="jlEditDiff" class="statuscard" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<div id="jlEditDownload"></div>
+<div class="field"><label for="jlEditReport">Relatório de teste aprovado por Marina</label><input id="jlEditReport" type="file" accept=".json,application/json" disabled></div>
+<button id="jlEditApply" type="button" class="secondary" disabled>Autorizar aplicação em ramo candidato</button>
+<p class="hint">O candidato só é aplicado após teste aprovado e restauração verificada. A publicação em produção é uma operação separada e nunca automática. O Radar continua protegido pelo processo de publicação seletiva.</p>
 </section><section class="card" id="conexao"><h2>Conexão e resultados</h2><div class="statuscard" id="cloudStatus"><p><strong>Conexão não estabelecida</strong></p><p>Nenhuma conexão automática. Abra o núcleo privado pelo GitHub autenticado ou importe um resultado da execução.</p></div>
 <div class="row" style="margin-top:13px"><a href="https://github.com/marinamartinsquimica-beep/jean-luc/actions/workflows/jean-luc-autonomia.yml" class="secondary" target="_blank" rel="noopener noreferrer">Abrir núcleo privado ↗</a><button id="importStatus" type="button" class="subtle">Importar resultado</button></div><input id="statusFile" type="file" accept=".json,.zip,application/json,application/zip" class="hide"><p class="message" id="statusMsg" role="status"></p></section>
 </div></div>

@@ -1,5 +1,5 @@
 // MARINA MARTINS COSTA — 2026 | cache exclusivamente da interface.
-const VERSION='jean-luc-ui-0.4.0';
+const VERSION='jean-luc-ui-0.5.0';
 const ROOT=new URL('./',self.location.href);
 const FILES=['./','index.html','manifest.webmanifest','app.js','projects.js','pwa.js','conexao.js','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
 const ALLOWED=new Set(FILES.map(p=>new URL(p,ROOT).href));
