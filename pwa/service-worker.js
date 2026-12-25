@@ -1,12 +1,16 @@
 // MARINA MARTINS COSTA — 2026 | cache exclusivamente da interface.
-const VERSION='jean-luc-ui-0.8.0';
+const VERSION='jean-luc-ui-0.8.1';
 const ROOT=new URL('./',self.location.href);
-const FILES=['./','index.html','manifest.webmanifest','app.js','projects.js','pwa.js','conexao.js','extensoes.json','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
+const FILES=['./','index.html','manifest.webmanifest','app.js','projects.js','pwa.js','conexao.js','conexao.js?v=0.8.1','extensoes.json','extensoes.json?v=0.8.1','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
 const ALLOWED=new Set(FILES.map(p=>new URL(p,ROOT).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('jean-luc-ui-')&&k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('message',e=>{if(e.data==='SKIP_WAITING')self.skipWaiting()});
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET'||!ALLOWED.has(e.request.url))return;
+ const url=new URL(e.request.url);
+ if(url.pathname===new URL('extensoes.json',ROOT).pathname){
+  e.respondWith(caches.open(VERSION).then(async c=>{try{const response=await fetch(e.request,{cache:'no-store'});if(response.ok){await c.put(e.request,response.clone());return response;}}catch{}return (await c.match(e.request))||Response.error();}));return;
+ }
  e.respondWith(caches.open(VERSION).then(async c=>(await c.match(e.request))||fetch(e.request)));
 });
