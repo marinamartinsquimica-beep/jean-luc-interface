@@ -2,7 +2,7 @@
 // Código carregado nunca é executado, nem persistido em storage ou service worker.
 'use strict';
 const MAX_FILE=512*1024, MAX_ZIP=80*1024*1024, MAX_ENTRIES=8000;
-const workspaces=new Map();
+const workspaces=new Map(),localSummaries=new Map();
 let currentSelection=null,previewed=null,importKind='local';
 const excludedDirs=new Set(['.git','.github','.cache','.cache_metadados_pdf','node_modules','venv','.venv','__pycache__','dist','build','dados','backups-local','secrets']);
 const protectedFiles=new Set(['credentials.json','secrets.json','config.json','settings.json','autoria.txt','integridade.json','jean_luc.py','executor_jl02.py','inteligencia.py','agents.md','readme.md','license','license.md','license.txt']);
@@ -10,6 +10,27 @@ function eligible(path,size){
  if(typeof path!=='string'||!Number.isSafeInteger(size)||size<0||size>MAX_FILE||!safeRelative(path))return false;
  const parts=path.toLowerCase().split('/');
  return !parts.some(p=>p.startsWith('.')||excludedDirs.has(p)||protectedFiles.has(p)||/secret|credential|token|password|senha/.test(p));
+}
+function rootReadme(path,size){return typeof path==='string'&&/^readme\.(md|txt)$/i.test(path)&&Number.isSafeInteger(size)&&size>=0&&size<=65536;}
+function inventorySummary(files){
+ const types={};for(const f of files){const ext=f.path.split('.').at(-1).toUpperCase();types[ext]=(types[ext]||0)+1;}
+ const resources=files.filter(f=>/^(index\.(html|php)|app\.(js|py)|main\.py|manifest\.webmanifest|service-worker\.js|package\.json|requirements\.txt|pyproject\.toml)$/i.test(f.path.split('/').at(-1))).map(f=>f.path).slice(0,10);
+ return {source:'Inventário local',description:'O objetivo funcional ainda não foi documentado. Os arquivos observados aparecem abaixo.',types:Object.entries(types).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>k+' '+v).join(' · '),resources};
+}
+function documentSummary(raw){
+ let code=false;const out=[];for(let line of raw.split(/\r?\n/)){line=line.trim();if(line.startsWith('```')||line.startsWith('~~~')){code=!code;continue;}if(code||!line||/^(?:!\[|\[!|<|\||>|---)/.test(line)||/password|passwd|secret|token|credential|senha|api.?key|chave.?privada|https?:\/\/|@/i.test(line))continue;
+ line=line.replace(/^#{1,6}\s+|^[-*]\s+/,'').replace(/[\*_`]+/g,'').trim();if(line.length>=16&&line.length<=400&&/[A-Za-zÀ-ÿ]{4}/.test(line))out.push(line);if(out.length>=3)break;}
+ return out.join(' ').slice(0,850);
+}
+function appendSummary(box,summary){
+ box.append(text('strong','Resumo do projeto'),text('p',summary.description),text('p','Fonte: '+summary.source));
+ if(summary.types)box.append(text('p','Arquivos: '+summary.types));
+ if(summary.resources.length)box.append(text('p','Recursos identificados: '+summary.resources.join(', ')));
+}
+function refreshLocalSummary(pr){const box=$('jlLocalSummary');if(!box)return;box.replaceChildren();box.hidden=false;box.append(text('strong',pr.name+' · consulta local'));appendSummary(box,localSummaries.get(pr.id));box.append(text('p','Os arquivos ficam nesta sessão do navegador. Missões executáveis locais ainda não integradas; nada enviado ao GitHub.'));}
+async function makeSummary(pr,files,readme){
+ const snapshot=workspaces.get(pr.id),summary=inventorySummary(files);if(readme){try{const bytes=await readme.read();if(bytes.length<=65536){const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!raw.includes('\0')){const d=documentSummary(raw);if(d){summary.source='README (somente leitura)';summary.description=d;}}}}catch{}}
+ if(workspaces.get(pr.id)!==snapshot)return;localSummaries.set(pr.id,summary);if($('workspaceProject').value===pr.id){renderWorkspace();refreshLocalSummary(pr);}
 }
 function repoIdentity(raw){
  let u;try{u=new URL(raw.trim())}catch{throw Error('Informe a URL completa do repositório.')}
@@ -20,25 +41,26 @@ function repoIdentity(raw){
  return {owner:p[0],repo:p[1],url:'https://github.com/'+p.join('/')};
 }
 function makeProject(name,source,repo,files,meta={}){
- if(!files.length)throw Error('Nenhum arquivo de código/texto elegível localizado. Arquivos protegidos e binários são ignorados.');
+ const {readme=null,...storedMeta}=meta;
+ if(!files.length&&!readme)throw Error('Nenhum arquivo de código/texto elegível localizado. Arquivos protegidos e binários são ignorados.');
  const existing=$('importTarget').value==='current'?state.projects.find(p=>p.id===$('project').value):null;
  const pr=existing||{id:uid(),name:name.slice(0,80)};
- Object.assign(pr,{source,repo:repo||null,importedAt:new Date().toISOString(),fileCount:files.length,commit:null,branch:null,...meta});
+ Object.assign(pr,{source,repo:repo||null,importedAt:new Date().toISOString(),fileCount:files.length,commit:null,branch:null,...storedMeta});
  if(!existing)state.projects.push(pr);state.selectedProject=pr.id;
  workspaces.set(pr.id,new Map(files.slice(0,MAX_ENTRIES).map(f=>[f.path,f])));
- save();refreshProjects();$('importDialog').close();
+ localSummaries.set(pr.id,inventorySummary(files));save();refreshProjects();$('importDialog').close();window.dispatchEvent(new CustomEvent('jl-local-project-opened'));refreshLocalSummary(pr);void makeSummary(pr,files,readme);
  msg('workspaceMsg','Projeto carregado: '+files.length+' arquivo(s) elegível(is). Nenhum conteúdo enviado.');
  return pr;
 }
 function folderFiles(list){
  const all=Array.from(list);if(all.length>MAX_ENTRIES)throw Error('Pasta acima de '+MAX_ENTRIES+' entradas. Selecione uma pasta de código menor.');
  const first=all[0]?.webkitRelativePath||all[0]?.name||'Projeto local';
- const name=first.split('/')[0];const files=[];
+ const name=first.split('/')[0];const files=[];let readme=null;
  for(const f of all){
    const path=(f.webkitRelativePath||f.name).split('/').slice(f.webkitRelativePath?1:0).join('/');
-   if(eligible(path,f.size))files.push({path,size:f.size,read:()=>f.arrayBuffer().then(raw=>new Uint8Array(raw))});
+   const entry={path,size:f.size,read:()=>f.arrayBuffer().then(raw=>new Uint8Array(raw))};if(rootReadme(path,f.size)){if(!readme)readme=entry;continue;}if(eligible(path,f.size))files.push(entry);
  }
- return {name,files};
+ return {name,files,readme};
 }
 function crc32(bytes){let c=0xffffffff;for(const b of bytes){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
 async function unzipEntry(buf,item){
@@ -77,9 +99,9 @@ async function zipFiles(file){
    entries.push({path,size:len,compressed,method,crc,offset:local,central:offset});
  }
  const parts=entries.map(e=>e.path.split('/'));const top=parts[0]?.[0];const single=parts.length&&parts.every(p=>p.length>1&&p[0]===top);
- const seen=new Set(),files=[];
- for(const e of entries){const path=single?e.path.split('/').slice(1).join('/'):e.path;if(!eligible(path,e.size)||seen.has(path.toLowerCase()))continue;seen.add(path.toLowerCase());files.push({path,size:e.size,read:()=>unzipEntry(buf,e)})}
- return {name:single?top:file.name.replace(/\.zip$/i,''),files};
+ const seen=new Set(),files=[];let readme=null;
+ for(const e of entries){const path=single?e.path.split('/').slice(1).join('/'):e.path;if(seen.has(path.toLowerCase()))continue;seen.add(path.toLowerCase());const entry={path,size:e.size,read:()=>unzipEntry(buf,e)};if(rootReadme(path,e.size)){if(!readme)readme=entry;continue;}if(eligible(path,e.size))files.push(entry)}
+ return {name:single?top:file.name.replace(/\.zip$/i,''),files,readme};
 }
 async function apiJson(url){
  const u=new URL(url);if(u.origin!=='https://api.github.com')throw Error('Origem API inválida.');
@@ -95,7 +117,7 @@ async function publicRepository(raw){
  if(!/^[a-f0-9]{40}$/.test(sha||'')||!/^[a-f0-9]{40}$/.test(commit||''))throw Error('Não foi possível fixar a versão do projeto.');
  const tree=await apiJson(base+'/git/trees/'+sha+'?recursive=1');
  if(tree.truncated||!Array.isArray(tree.tree)||tree.tree.length>MAX_ENTRIES)throw Error('Repositório excede o limite. Importe uma pasta ou ZIP de código menor.');
- const files=tree.tree.filter(x=>x.type==='blob'&&['100644','100755'].includes(x.mode)&&eligible(x.path,x.size)&&/^[a-f0-9]{40}$/.test(x.sha||'')).map(x=>({path:x.path,size:x.size,read:async()=>{
+ const files=tree.tree.filter(x=>x.type==='blob'&&['100644','100755'].includes(x.mode)&&(eligible(x.path,x.size)||rootReadme(x.path,x.size))&&/^[a-f0-9]{40}$/.test(x.sha||'')).map(x=>({path:x.path,size:x.size,read:async()=>{
    const blob=await apiJson(base+'/git/blobs/'+x.sha);
    if(blob.encoding!=='base64'||blob.sha!==x.sha||blob.size!==x.size||typeof blob.content!=='string')throw Error('Identidade do arquivo divergente.');
    const bytes=Uint8Array.from(atob(blob.content.replace(/\s/g,'')),ch=>ch.charCodeAt(0));
@@ -106,13 +128,14 @@ async function publicRepository(raw){
    if(calc!==x.sha)throw Error('Hash Git divergente.');
    return bytes;
  }}));
- return {r,files,commit,branch:meta.default_branch};
+ const readme=files.find(f=>rootReadme(f.path,f.size))||null;return {r,files:files.filter(f=>!rootReadme(f.path,f.size)),readme,commit,branch:meta.default_branch};
 }
 function renderWorkspace(){
  const sel=$('workspaceProject');sel.replaceChildren();for(const pr of state.projects){const o=text('option',pr.name);o.value=pr.id;sel.append(o)}sel.value=$('project').value;const pr=state.projects.find(p=>p.id===sel.value);
  const box=$('workspaceInfo');box.replaceChildren();const ws=pr&&workspaces.get(pr.id);
  box.append(text('strong',pr?.name||'Projeto'),text('p',ws?ws.size+' arquivo(s) carregado(s) nesta sessão.':pr?.source?'Arquivos ainda não carregados nesta sessão. Importe novamente quando necessário.':'Projeto registrado. Carregue os arquivos para consultar o código.'));
  if(pr?.repo){const a=text('a','Abrir repositório ↗');a.href=pr.repo;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}
+ if(ws&&localSummaries.has(pr.id))appendSummary(box,localSummaries.get(pr.id));
  if(pr?.commit)box.append(text('p','Versão Git: '+pr.commit.slice(0,12)+' · '+pr.branch));
  $('workspaceState').textContent=ws?'Arquivos carregados':'Nenhum arquivo carregado';
  $('filePanel').classList.toggle('hide',!ws);$('fileFilter').value='';$('filePreview').classList.add('hide');$('filePreview').textContent='';previewed=null;currentSelection=null;
@@ -134,14 +157,14 @@ function openImport(kind){
 const oldRefresh=refreshProjects;refreshProjects=function(){oldRefresh();renderWorkspace()};
 $('project').addEventListener('change',renderWorkspace);
 $('workspaceProject').addEventListener('change',()=>{$('project').value=$('workspaceProject').value;state.selectedProject=$('project').value;save();renderWorkspace()});
-$('loadLocal').onclick=()=>openImport('local');$('loadGithub').onclick=()=>openImport('github');$('newProject').onclick=()=>$('addProject').click();$('closeImport').onclick=()=>$('importDialog').close();
+$('loadLocal').onclick=()=>openImport('local');$('jlOpenLocalProject').onclick=()=>openImport('local');$('loadGithub').onclick=()=>openImport('github');$('newProject').onclick=()=>$('addProject').click();$('closeImport').onclick=()=>$('importDialog').close();
 $('openRepo').onclick=()=>{try{const r=repoIdentity($('repoUrl').value);window.open(r.url,'_blank','noopener,noreferrer')}catch(e){msg('importMsg',e.message,true)}};
-$('publicRepo').onclick=async()=>{const b=$('publicRepo');b.disabled=true;msg('importMsg','Consultando árvore de arquivos…');try{const x=await publicRepository($('repoUrl').value);makeProject(x.r.repo,'github_publico',x.r.url,x.files,{commit:x.commit,branch:x.branch})}catch(e){msg('importMsg',e.message,true)}finally{b.disabled=false}};
+$('publicRepo').onclick=async()=>{const b=$('publicRepo');b.disabled=true;msg('importMsg','Consultando árvore de arquivos…');try{const x=await publicRepository($('repoUrl').value);makeProject(x.r.repo,'github_publico',x.r.url,x.files,{commit:x.commit,branch:x.branch,readme:x.readme})}catch(e){msg('importMsg',e.message,true)}finally{b.disabled=false}};
 $('importForm').onsubmit=async e=>{e.preventDefault();const b=$('importFiles');b.disabled=true;try{
  const zip=$('zipInput').files[0];let r=null;if(importKind==='github'&&$('repoUrl').value.trim())r=repoIdentity($('repoUrl').value);
  const data=zip?await zipFiles(zip):importKind==='local'?folderFiles($('folderInput').files):null;
  if(!data)throw Error('Selecione um ZIP do projeto.');
- makeProject(r?.repo||data.name,importKind==='github'?'github_zip':'local',r?.url||null,data.files);
+ makeProject(r?.repo||data.name,importKind==='github'?'github_zip':'local',r?.url||null,data.files,{readme:data.readme});
  }catch(e){msg('importMsg',e.message,true)}finally{b.disabled=false}};
 $('fileFilter').oninput=()=>{const ws=workspaces.get($('workspaceProject').value);if(ws)renderFiles(ws);$('filePreview').classList.add('hide');previewed=null};
 $('fileList').onchange=()=>{$('filePreview').classList.add('hide');previewed=null};
@@ -149,3 +172,4 @@ $('previewFile').onclick=async()=>{try{previewed=await readSelected();$('filePre
 $('copyPath').onclick=async()=>{const p=$('fileList').value;if(!p)return msg('workspaceMsg','Selecione um arquivo.',true);try{await navigator.clipboard.writeText(p);msg('workspaceMsg','Caminho copiado.')}catch{msg('workspaceMsg','Caminho: '+p)}};
 $('useWorkspaceFile').onclick=async()=>{try{if(!selectedMission||selectedMission.project!==$('workspaceProject').value)throw Error('Abra o projeto da missão e selecione o arquivo original.');const item=await readSelected();if(item.project!==selectedMission.project)throw Error('O projeto da missão mudou.');const dt=new DataTransfer();dt.items.add(new File([item.content],item.path.split('/').pop(),{type:'text/plain;charset=utf-8'}));$('beforeFile').files=dt.files;$('relpath').value=item.path;msg('technicalMsg','Original carregado. Escolha a versão candidata revisada.')}catch(e){msg('technicalMsg',e.message,true)}};
 renderWorkspace();
+
