@@ -7,7 +7,7 @@ const workflow='/repos/'+REPO+'/actions/workflows/jean-luc-pwa.yml';
 const ops=new Set(['status','testar_competencia']);
 let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,privateOp=null;
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
-let trial=null,internalReport=null,trialRows=[],recoverable=[],revisionContext=null,latestPrivate=null;
+let trial=null,internalReport=null,trialRows=[],recoverable=[],missionHistory=[],revisionContext=null,latestPrivate=null;
 const editWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-editar.yml';
 const ghWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-github.yml';
 const txt=(id,s)=>{$id(id).textContent=s;};
@@ -54,7 +54,7 @@ function central(title,message,{confirm=false,action='Autorizar'}={}){
  return new Promise(resolve=>{d.addEventListener('close',()=>resolve(d.returnValue==='yes'),{once:true});d.showModal();});
 }
 function finishGithub(r,estado,checkpoint,message){
- const op=ghOperation,id=ghRequest;if(op==='aplicar'&&estado==='Finalizado'&&ghApplyTarget){history=history.map(h=>h.id===ghApplyTarget?{...h,estado:'Aplicado em candidato'}:h);}recordHistory(r,op,estado,checkpoint,id);
+ const op=ghOperation,id=ghRequest;if(op==='aplicar'&&estado==='Finalizado'&&ghApplyTarget){history=history.map(h=>h.id===ghApplyTarget?{...h,estado:'Aplicado em candidato'}:h);missionHistory=missionHistory.map(h=>h.id===ghApplyTarget?{...h,state:'Aplicado em candidato'}:h);recoverable=recoverable.filter(h=>h.id!==ghApplyTarget);const sel=$id('jlRecoverSelect');sel.replaceChildren(repoOption('','Selecione uma missão para continuar'));for(const h of recoverable)sel.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+(h.goal||h.arquivo).slice(0,120)));renderMissionHistory();}recordHistory(r,op,estado,checkpoint,id);
  progress(op,message,'Execução #'+r.run_number+(Number.isSafeInteger(checkpoint)?' · checkpoint '+checkpoint:'')+' · '+new Date().toLocaleTimeString('pt-BR'),estado,1,1);
  clearInterval(ghTimer);ghTimer=null;ghRequest=null;ghOperation=null;ghRunId=null;ghStarted=0;ghApplyTarget=null;storageRemove(window.sessionStorage,PENDING_KEY);
  if(['propor','criar','aplicar'].includes(op)||estado==='Bloqueado'||estado==='Falhou')void central(estado==='Finalizado'?'Execução concluída':estado==='Revisão pendente'?'Candidato pronto para revisão':'Execução '+estado.toLowerCase(),message).then(()=>{if(op==='propor')openGuide('jlReviewPanel');});
@@ -128,6 +128,7 @@ function showPage(t){
  const name=page.dataset.jlPage;
  for(const panel of document.querySelectorAll('[data-jl-page]'))if(panel.dataset?.jlPage)panel.hidden=panel!==page;
  txt('jlPageTitle',PAGE_TITLES[name]||'Jean Luc');
+ if(name==='historico'&&key&&data&&!missionHistory.length&&!busy&&!ghBusy&&!ghRequest)void recoverReviews();
  for(const link of document.querySelectorAll('nav a[href^="#"]')){
   const id=link.getAttribute?.('href')?.slice(1),dest=id&&$id(id)?.closest?.('[data-jl-page]');
   if(dest===page)link.setAttribute('aria-current','page');else link.removeAttribute?.('aria-current');
@@ -135,7 +136,7 @@ function showPage(t){
 }
 function openGuide(id){
  const t=$id(id);if(!t)return;
- if(ADVANCED_TARGETS.has(id)){const p=$id('jlAdvanced');if(p)p.open=true;}
+ if(['projetos','missoes'].includes(id)){const p=$id('jlLocalTools');if(p)p.open=true;}else if(ADVANCED_TARGETS.has(id)){const p=$id('jlAdvanced');if(p)p.open=true;}
  if(id==='jlHistory'||id==='jlAdvanced')t.open=true;
  showPage(t);
  t.scrollIntoView?.({behavior:'smooth',block:'start'});
@@ -215,16 +216,37 @@ async function openTrialPreview(){
  }catch(e){txt('jlTrialResult',e.message||'Prévia indisponível. Use o pacote de testes.');}
  finally{$id('jlOpenPreview').disabled=false;}
 }
+function renderMissionHistory(){
+ const target=$id('jlMissionHistory');if(!target)return;target.replaceChildren();
+ const query=($id('jlHistorySearch').value||'').trim().toLowerCase();
+ const rows=missionHistory.filter(h=>[h.repo,h.goal,h.state,'CP'+h.checkpoint].join(' ').toLowerCase().includes(query));
+ for(const h of rows){const card=el('div','');card.className='statuscard';
+  const d=el('div','');d.append(el('strong',h.repo+' · '+h.state),el('p',h.goal||'Pedido original não registrado.'),el('p','CP'+h.checkpoint+(h.date?' · '+new Date(h.date).toLocaleString('pt-BR'):'')));
+  if(h.state==='Revisão pendente'){const b=el('button','Continuar teste');b.className='secondary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>reopenReview(h));d.append(b);}
+  const a=el('a','Consultar resultado privado ↗');a.href='https://github.com/'+REPO+'/releases/tag/'+encodeURIComponent(h.tag);a.target='_blank';a.rel='noopener noreferrer';card.append(d,a);target.append(card);
+ }
+ if(!rows.length)target.append(el('p',key?'Nenhuma missão corresponde à busca.':'Conecte-se para recuperar suas missões privadas.'));
+}
 async function recoverReviews(){
- if(!key||!data||busy||ghBusy||ghRequest)return;ghBusy=true;controls();
+ if(!key||!data||busy||ghBusy||ghRequest)return;ghBusy=true;controls();txt('jlHistoryStatus','Consultando missões privadas…');
  try{
-  const releases=await api('/repos/'+REPO+'/releases?per_page=50');recoverable=[];
-  for(const v of releases){try{const d=JSON.parse(v.body);if(d.schema==='jl-github-edicao-v1'&&d.estado==='aguardando_revisao'&&uuid(d.solicitacao)&&Number.isSafeInteger(d.checkpoint)&&v.tag_name==='jl-estado-cp-'+d.checkpoint+'-'+d.solicitacao&&!history.some(h=>h.id===d.solicitacao&&['Aplicado em candidato','Correção solicitada'].includes(h.estado)))recoverable.push({id:d.solicitacao,checkpoint:d.checkpoint,repo:d.repositorio,arquivo:d.arquivo});}catch{}}
-  const s=$id('jlRecoverSelect');s.replaceChildren(repoOption('','Selecione o checkpoint do candidato'));
-  for(const h of recoverable)s.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+h.arquivo));
-  s.classList.remove('hide');$id('jlRecoverOpen').classList.remove('hide');txt('jlEditInfo',recoverable.length?'Escolha a revisão existente. Não é necessária nova chamada ao modelo.':'Nenhum candidato aguardando revisão encontrado.');
- }catch(e){txt('jlEditInfo',e.message);}
- finally{ghBusy=false;controls();}
+  let releases=[],truncated=false;
+  for(let page=1;page<=5;page++){const batch=await api('/repos/'+REPO+'/releases?per_page=100&page='+page);if(!Array.isArray(batch))throw Error('Histórico indisponível.');releases.push(...batch);if(batch.length<100)break;if(page===5)truncated=true;}
+  const parsed=[];for(const v of releases){try{parsed.push({v,d:JSON.parse(v.body)});}catch{}}
+  const applied=new Set(parsed.filter(({v,d})=>d.schema==='jl-github-resultado-v1'&&d.operacao==='aplicar'&&d.publicado===false&&d.aplicado_em_main===false&&d.testes_operacionais_aprovados===true&&v.tag_name==='jl-github-'+d.solicitacao).map(({d})=>d.aprovacao_sha256));
+  missionHistory=[];const seen=new Set();
+  for(const {v,d} of parsed){if(d.schema!=='jl-github-edicao-v1'||!uuid(d.solicitacao)||!Number.isSafeInteger(d.checkpoint)||v.tag_name!=='jl-estado-cp-'+d.checkpoint+'-'+d.solicitacao||seen.has(d.solicitacao))continue;seen.add(d.solicitacao);
+   const local=history.find(h=>h.id===d.solicitacao&&h.estado==='Correção solicitada');
+   const state=applied.has(d.aprovacao_sha256)||history.some(h=>h.id===d.solicitacao&&h.estado==='Aplicado em candidato')?'Aplicado em candidato':local?'Correção solicitada':d.estado==='aguardando_revisao'?'Revisão pendente':'Bloqueado';
+   missionHistory.push({id:d.solicitacao,checkpoint:d.checkpoint,repo:String(d.repositorio||''),goal:String(d.pedido?.objetivo||''),arquivo:String(d.arquivo||''),state,date:v.created_at,tag:v.tag_name});
+  }
+  missionHistory.sort((a,b)=>b.checkpoint-a.checkpoint);recoverable=missionHistory.filter(h=>h.state==='Revisão pendente');
+  const select=$id('jlRecoverSelect');select.replaceChildren(repoOption('','Selecione uma missão para continuar'));
+  for(const h of recoverable)select.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+(h.goal||h.arquivo).slice(0,120)));
+  select.classList.remove('hide');$id('jlRecoverOpen').classList.remove('hide');
+  txt('jlHistoryStatus',missionHistory.length+' missão(ões) recuperada(s) · '+recoverable.length+' em revisão.'+(truncated?' Lista limitada às 500 publicações mais recentes.':'')+' Nenhuma chamada ao modelo.');
+ }catch(e){txt('jlHistoryStatus',e.message);}
+ finally{ghBusy=false;controls();renderMissionHistory();}
 }
 function clearCandidate(message='Aguardando o resultado. As opções de teste aparecerão quando houver um candidato.'){
  clearTrial();editResult=null;$id('jlIntegratedTests').hidden=true;$id('jlIntegratedTests').replaceChildren();txt('jlPlanEvidence','');txt('jlEditInfo',message);txt('jlEditDiff','');clear('jlEditDownload');$id('jlEditReport').value='';
@@ -237,7 +259,7 @@ async function reopenReview(h){
   if((r.assets||[]).some(x=>x.name===expected))result._assetName=expected;
   if(result.checkpoint!==h.checkpoint||result.estado!=='aguardando_revisao')throw Error('Revisão divergente.');
   ghRender(result,tag);openGuide('jlReviewPanel');
- }catch(e){txt('jlEditInfo',e.message||'Não foi possível recuperar a revisão.');}
+ }catch(e){txt('jlEditInfo',e.message||'Não foi possível recuperar a revisão.');txt('jlHistoryStatus',e.message||'Não foi possível recuperar a revisão.');}
  finally{ghBusy=false;ghRequest=null;ghOperation=null;controls();renderHistory();}
 }
 function savePending(){storageSet(window.sessionStorage,PENDING_KEY,{id:ghRequest,op:ghOperation,started:ghStarted,run:ghRunId,source:ghApplyTarget});}
@@ -257,7 +279,7 @@ function registry(raw){
 }
 async function renderExtensions(){
  const out=$id('jlExtensions');if(!out)return;
- try{const r=await fetch('./extensoes.json?v=0.11.3',{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Registro indisponível');const entries=registry(await r.json());out.replaceChildren();
+ try{const r=await fetch('./extensoes.json?v=0.11.4',{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Registro indisponível');const entries=registry(await r.json());out.replaceChildren();
   if(!entries.length){out.append(el('p','Nenhuma extensão própria aprovada ainda.'));return;}
   for(const e of entries)out.append(makeExtensionNode(document,e));
  }catch(e){txt('jlExtensions','Extensões indisponíveis; o núcleo permanece protegido.');}
@@ -279,13 +301,27 @@ async function inspectSelf(){
  }catch(e){txt('jlRepoInfo',e.message);progress('inspecionar',e.message,'Nenhuma alteração.','Bloqueado',1,1);}
  finally{ghBusy=false;controls();}
 }
+function renderSettings(){
+ const active=!!key&&!!data, locked=busy||ghBusy||!!ghRequest||!!requestId;
+ txt('jlSettingsConnection',active?'Conectado — privado':'Desconectado');
+ txt('jlSettingsSession',active?'Conexão autenticada ao núcleo privado. '+(ghRepos.length?ghRepos.length+' projetos carregados.':'Catálogo ainda não carregado nesta sessão.'):'Conecte sua chave restrita para trabalhar com os projetos privados.');
+ txt('jlSettingsMemory',active?'Base CP'+data.checkpoint+' · '+data.licoes_reutilizaveis+' competências reutilizáveis'+(latestPrivate?' · Último checkpoint CP'+latestPrivate.checkpoint:''):'Conecte o Jean Luc para consultar a memória real.');
+ $id('jlSettingsDisconnect').disabled=!active||locked;$id('jlSettingsRefresh').disabled=!active||locked;
+}
+$id('jlSettingsConnect').addEventListener('click',()=>openGuide('competencias'));
+$id('jlSettingsDisconnect').addEventListener('click',()=>disconnect());
+$id('jlSettingsRefresh').addEventListener('click',async()=>{if(!key||!data||busy||ghBusy||ghRequest)return;busy=true;controls();try{await refresh();}catch(e){txt('jlSettingsMemory',e.message);}finally{busy=false;controls();}});
+$id('jlSettingsSkills').addEventListener('click',()=>{const d=$id('jlPrivateInfo')?.closest?.('details');if(d)d.open=true;openGuide('jlPrivateInfo');});
+$id('jlSettingsUpdate').addEventListener('click',()=>{txt('jlSettingsVersionStatus','Verificando atualização pelo mecanismo oficial do PWA…');$id('updatePwa').click();});
+$id('jlHistorySearch').addEventListener('input',renderMissionHistory);
 function controls(){const connected=!!key&&!!data;
+ renderSettings();
  ['jlRefresh','jlRunStatus','jlRunSkill','jlDisconnect'].forEach(id=>$id(id).disabled=!connected||busy);
  $id('jlConnect').disabled=busy||connected;$id('jlCheckRun').disabled=!connected||!requestId||busy;
  if(connected&&(requestId||ghRequest)){$id('jlRunStatus').disabled=true;$id('jlRunSkill').disabled=true;}
  if(typeof ghControls==='function')ghControls();if(typeof nextGuide==='function')nextGuide();
 }
-function disconnect(){resetRevision();latestPrivate=null;key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
+function disconnect(){resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
  $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlPrivateRun','Nenhuma execução solicitada.');controls();}
 async function api(path,opt={}){
  if(!key||Date.now()-last>15*60*1000){disconnect();throw Error('Sessão encerrada. Conecte novamente.');}
@@ -297,9 +333,9 @@ async function api(path,opt={}){
 }
 function endpointData(raw){if(!raw||raw.schema!=='jl-pwa-status-v1'||raw.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(raw.checkpoint)||!Array.isArray(raw.competencias)||!Array.isArray(raw.operacoes)||!raw.operacoes.every(x=>ops.has(x))||raw.publicacao_automatica!==false)throw Error('Resposta do núcleo incompatível.');return raw;}
 function render(){
- const b=$id('jlPrivateInfo');b.replaceChildren(el('strong',latestPrivate?'Checkpoint operacional consultado: '+latestPrivate.checkpoint:'Base de competências: checkpoint '+data.checkpoint),el('p','Base de competências CP'+data.checkpoint+' · Experiências da base: '+data.experiencias+' · Competências reutilizáveis: '+data.licoes_reutilizaveis));if(latestPrivate)b.append(el('p','Último estado consultado: '+latestPrivate.estado+' · '+latestPrivate.repositorio));
+ const b=$id('jlPrivateInfo');b.replaceChildren(el('strong','Habilidades reutilizáveis aprovadas: '+data.licoes_reutilizaveis),el('p','Experiências registradas na base de aprendizado: '+data.experiencias),el('p','Referência da base: CP'+data.checkpoint+(latestPrivate?' · Último checkpoint consultado: CP'+latestPrivate.checkpoint:'')));if(latestPrivate)b.append(el('p','Última missão consultada: '+latestPrivate.repositorio+' · '+latestPrivate.estado));
  const list=$id('jlPrivateSkills');list.replaceChildren();
- for(const s of data.competencias){const n=el('div',s.id+' · '+s.nome+' · '+s.estado+' · '+s.transferencia);n.className='statuscard';list.append(n);}
+ for(const s of data.competencias){const n=el('div','');n.className='statuscard';n.append(el('strong',String(s.nome||s.id)),el('p','Estado: '+String(s.estado)+' · Reutilização: '+String(s.transferencia)));if(typeof s.descricao==='string'&&s.descricao.trim())n.append(el('p',s.descricao));list.append(n);}
  txt('jlPrivateState','Conectado — privado');
 }
 async function refresh(){
@@ -506,12 +542,27 @@ $id('jlRepoCreate').addEventListener('click',async()=>{
 $id('jlEditReport').addEventListener('change',()=>{internalReport=null;controls();});
 $id('jlOpenPreview')?.addEventListener('click',openTrialPreview);$id('jlTrialReport')?.addEventListener('click',makeTrialReport);$id('jlTrialDownload')?.addEventListener('click',downloadTrialReport);$id('jlPreviewDialog')?.addEventListener('close',()=>{$id('jlPreviewFrame').srcdoc='';$id('jlPreviewFrame').setAttribute('sandbox','');});
 $id('jlRecoverReview')?.addEventListener('click',recoverReviews);$id('jlRecoverSelect')?.addEventListener('change',controls);$id('jlRecoverOpen')?.addEventListener('click',()=>{const h=recoverable.find(x=>x.id===$id('jlRecoverSelect').value);if(h)void reopenReview(h);});
+function splitCriteria(raw,goal){
+ const source=raw.trim()||['Confirmar o pedido: '+goal.trim(),'Preservar funcionalidades aprovadas e dados originais.','Conferir candidato isolado e ponto de restauração.'].join('\n');
+ const parts=[];let buf='',depth=0;
+ const push=()=>{const x=buf.trim().replace(/^[-•]\s*/,'');if(x)parts.push(x);buf='';};
+ for(let i=0;i<source.length;i++){const c=source[i];if(c==='('||c==='{'||c==='[')depth++;if(c===')'||c==='}'||c===']')depth=Math.max(0,depth-1);
+  if(c==='\n'&&depth===0){push();continue;}
+  buf+=c;
+  if(depth===0&&(c===';'||((c==='.'||c==='!'||c==='?')&&/\s/.test(source[i+1]||'')&&!/\b(?:Ex|Sr|Sra|Art|Dr|Dra|n|etc)\.$/i.test(buf))))push();
+ }
+ push();return parts;
+}
+function organizeCriteria(){const box=$id('jlEditCriteria'),parts=splitCriteria(box.value,$id('jlEditGoal').value);
+ if(!parts.length||parts.length>20||parts.some(x=>x.length>1000)||parts.join('\n').length>2000){txt('jlCriteriaHint','Divida em até 20 critérios curtos, com máximo de 2.000 caracteres no total.');return null;}
+ box.value=parts.join('\n');txt('jlCriteriaHint',parts.length+' critério(s) independente(s). Revise antes de enviar. Cada linha terá sua própria avaliação.');return box.value;
+}
+$id('jlSplitCriteria').addEventListener('click',organizeCriteria);
 $id('jlEditPropose').addEventListener('click',async()=>{
  if(!ghTree)return;
  const manual=(!revisionContext&&$id('jlManualFile').checked)||ghTree.automelhoria===true;
  const f=manual?ghTree.arquivos.find(v=>v.caminho===$id('jlRepoFile').value):{caminho:'__PROJETO__',blob:'AUTO',bytes:0};if(!f)return;
- const objetivo=$id('jlEditGoal').value.trim(),criterios=$id('jlEditCriteria').value.trim()||'Preservar funcionalidades aprovadas e dados originais. Demonstrar o objetivo em teste específico, entregar candidato isolado e ponto de restauração verificado. Não publicar.';
- if(!$id('jlEditCriteria').value.trim())$id('jlEditCriteria').value=criterios;
+ const objetivo=$id('jlEditGoal').value.trim();if(!objetivo)return;const criterios=organizeCriteria();if(!criterios)return;
  // Editing the request directly after a candidate exists is also a revision.
  if(!revisionContext&&editResult&&editResult.repositorio===ghTree.repositorio){
   startRevision(false);txt('jlRevisionTitle','Ajustar o pedido anterior');return;
@@ -523,7 +574,7 @@ $id('jlEditPropose').addEventListener('click',async()=>{
 
  if(!objetivo||!criterios||objetivo.length>2000||criterios.length>2000||f.bytes>900*1024){txt('jlEditInfo','Defina objetivo e critérios e selecione fonte até 900 KiB.');return;}
  const two=$id('jlEditTwo').checked,auto=ghTree.automelhoria===true;
- if(!await central(auto?'Autorizar automelhoria':'Preparar candidato',(auto?'Criar ou ajustar extensão declarativa própria. ':!manual?'Analisar o conteúdo do projeto selecionado no ambiente privado. Se localizar um escopo seguro, enviar somente os arquivos relevantes (até quatro) ou seus trechos ao modelo. Uma missão integrada nunca publica. ':f.bytes>12000?'Enviar somente trechos selecionados do arquivo grande. ':'Enviar somente o arquivo selecionado, ' )+(revisao?'O contexto e a correção do candidato anterior serão incluídos. ':'')+'Objetivo e critérios à Groq existente para '+(two?'até duas chamadas':'uma chamada')+' supervisionada(s)? Nenhuma alteração ou publicação no repositório.',{confirm:true,action:'Autorizar modelo'}))return;
+ if(!await central(auto?'Autorizar automelhoria':'Preparar candidato',(auto?'Criar ou ajustar extensão declarativa própria. ':!manual?'Analisar o conteúdo do projeto selecionado no ambiente privado. Se localizar um escopo seguro, enviar somente os arquivos relevantes (até quatro) ou seus trechos ao modelo. Uma missão integrada nunca publica. ':f.bytes>12000?'Enviar somente trechos selecionados do arquivo grande. ':'Enviar somente o arquivo selecionado, ' )+(revisao?'O contexto e a correção do candidato anterior serão incluídos. ':'')+'Objetivo e critérios à Groq existente para '+(two?'até duas chamadas':'uma chamada')+' supervisionada(s)? Nenhuma alteração ou publicação no repositório.\n\nCritérios independentes:\n'+criterios,{confirm:true,action:'Autorizar modelo'}))return;
  clearCandidate(revisao?'Preparando a nova versão corrigida.':'Preparando um novo candidato.');
  const revisaoFields=revisao?{release:revisao.tag,aprovacao:revisao.hash,relatorio:JSON.stringify({schema:'jl-revisao-v1',feedback})}:{};
  resetRevision();
