@@ -29,7 +29,7 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          expected = {'index.html','manifest.webmanifest','projects.js','pwa.js','service-worker.js','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'}
+          expected = {'index.html','manifest.webmanifest','app.js','projects.js','pwa.js','conexao.js','service-worker.js','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'}
           root = Path('pwa')
           actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
           assert actual == expected and not any(p.is_symlink() for p in root.rglob('*'))
