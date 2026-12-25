@@ -195,7 +195,7 @@ function registry(raw){
 }
 async function renderExtensions(){
  const out=$id('jlExtensions');if(!out)return;
- try{const r=await fetch('./extensoes.json?v=0.8.1',{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Registro indisponível');const entries=registry(await r.json());out.replaceChildren();
+ try{const r=await fetch('./extensoes.json?v=0.8.2',{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Registro indisponível');const entries=registry(await r.json());out.replaceChildren();
   if(!entries.length){out.append(el('p','Nenhuma extensão própria aprovada ainda.'));return;}
   for(const e of entries)out.append(makeExtensionNode(document,e));
  }catch(e){txt('jlExtensions','Extensões indisponíveis; o núcleo permanece protegido.');}
@@ -305,7 +305,18 @@ function ghRender(result,tag){
   if(result.schema!=='jl-github-edicao-v1'||result.solicitacao!==ghRequest||result.operacao!=='propor'||result.publicado!==false||result.alterou_projeto!==false)throw Error('Candidato divergente.');
   clearCandidate();
   const detail=result.estado==='aguardando_revisao'?'Candidato isolado. Sintaxe verificada; aguarda testes operacionais.':('Bloqueio: '+(result.bloqueio||result.diagnostico||'consulte o resultado privado'));
-  txt('jlEditInfo',detail+' · checkpoint '+result.checkpoint+' · tentativas '+(result.tentativas||[]).length);
+  const f=result.validacao_funcional;let functional='';
+  if(f&&typeof f==='object'){
+   if(['aprovada','reprovada'].includes(f.estado)){
+    const p=f.parafrases,r=f.regressoes,n=f.negativos;
+    const valid=(x,y)=>Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&x>=0&&x<=y&&y>0;
+    if(p&&r&&n&&valid(p.aprovadas,p.total)&&valid(r.preservadas,r.total)&&valid(n.aprovados,n.total)){
+     functional=' · Testes funcionais automáticos: '+(f.estado==='aprovada'?'APROVADOS':'REPROVADOS')+' · '+p.aprovadas+'/'+p.total+' paráfrases · '+r.preservadas+'/'+r.total+' controles preservados · '+n.aprovados+'/'+n.total+' negativos.';
+    }
+   }else if(f.estado==='revisao_manual')functional=' · Sem perfil automático homologado para este escopo; execute os testes operacionais.';
+   else if(f.estado==='bloqueada')functional=' · Validação funcional bloqueada; candidato não aprovado.';
+  }
+  txt('jlEditInfo',detail+' · checkpoint '+result.checkpoint+' · tentativas '+(result.tentativas||[]).length+functional);
   if(result.estado==='aguardando_revisao'&&result.sintaxe_validada===true&&/^[a-f0-9]{64}$/.test(result.aprovacao_sha256||'')&&/^[a-f0-9]{64}$/.test(result.restore_sha256||'')&&/^[a-f0-9]{64}$/.test(result.teste_zip_sha256||'')){
    editResult={...result,tag};txt('jlEditDiff',String(result.diff_preview||'').slice(0,12000));
    const a=el('a','Baixar testes · checkpoint '+result.checkpoint+' · '+result.solicitacao.slice(0,8)+' ↗');const assetName=result._assetName||'TESTE_CANDIDATO.zip';a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/'+encodeURIComponent(assetName);a.target='_blank';a.rel='noopener noreferrer';$id('jlEditDownload').append(a);
