@@ -784,3 +784,69 @@ $id('jlCancelRevision')?.addEventListener('click',newRequest);
 $id('jlEditGoal')?.addEventListener('input',()=>{const out=$id('jlFileSuggestion');if(out)out.textContent='';controls();});
 clearProgress();renderHistory();void renderExtensions();controls();showPage($id('inicio'));
 })();
+
+// MARINA MARTINS COSTA — 2026 | Portabilidade local supervisionada.
+// O arquivo é exclusivamente local; nunca contém sessões, tokens, chaves ou arquivos dos projetos.
+(()=>{
+'use strict';
+const oldOrigin='https://marinamartinsquimica-beep.github.io',newOrigin='https://radar-regulatorio.github.io';
+const allowed=[oldOrigin,newOrigin],origin=location.origin;
+const $$=id=>document.getElementById(id),status=$$('jlMigrationStatus');
+if(!status||!allowed.includes(origin)||!location.pathname.startsWith('/jean-luc-interface/'))return;
+const schema='jl-migracao-local-v1',limit=2*1024*1024;
+const keys={draft:'jean-luc-interface-01',local:'jl-local-historico-012',git:origin===oldOrigin?'jean-luc-ui-historico-v06':'jean-luc-ui-historico-v06-organizacao'};
+const secret=/-----BEGIN [A-Z ]*PRIVATE KEY-----|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|(?:api.?key|password|senha|token|secret|chave.?privada)\s*[:=]\s*['"]?[A-Za-z0-9_./+=-]{16,}|Bearer\s+[A-Za-z0-9_.-]{20,}/i;
+const txt=(s,max=2000)=>{if(typeof s!=='string'||s.length>max||s.includes('\0')||secret.test(s))throw Error('Texto fora do limite ou com possível credencial. Revise os dados antes de continuar.');return s;};
+const id=s=>{s=txt(s,80);if(!/^[A-Za-z0-9_-]{1,80}$/.test(s))throw Error('Identificador inválido no histórico.');return s;};
+const uint=n=>{if(!Number.isSafeInteger(n)||n<0)throw Error('Número inválido no histórico.');return n;};
+const date=s=>{s=txt(s,40);if(!Number.isFinite(Date.parse(s)))throw Error('Data inválida.');return s;};
+const hash=s=>{if(typeof s!=='string'||!/^[0-9a-f]{64}$/.test(s))throw Error('Hash inválido.');return s;};
+const arr=(a,max,fn)=>{if(!Array.isArray(a)||a.length>max)throw Error('Histórico fora dos limites; nenhum dado foi modificado.');return a.map(fn);};
+const unique=(a,k)=>{const m=new Set();for(const i of a){const v=i[k];if(m.has(v))throw Error('Identificador duplicado.');m.add(v)}return a;};
+const path=s=>{s=txt(s,240);if(!s||s.startsWith('/')||s.includes('\\')||s.split('/').some(x=>!x||x==='..'||x==='.'))throw Error('Caminho inválido no histórico.');return s;};
+function draft(v){if(v===null)return null;if(!v||typeof v!=='object')throw Error('Rascunhos inválidos.');
+ const projects=unique(arr(v.projects,200,p=>({id:id(p.id),name:txt(p.name,200)})),'id'),ids=new Set(projects.map(p=>p.id));
+ const missions=unique(arr(v.missions,1000,m=>({id:id(m.id),project:id(m.project),goal:txt(m.goal,4000),criteria:txt(m.criteria,6000),created:date(m.created)})),'id');
+ if(!projects.length||!ids.has(v.selectedProject)||missions.some(m=>!ids.has(m.project)))throw Error('Vínculo de projeto divergente.');
+ return {projects,missions,selectedProject:v.selectedProject};}
+function local(v){return unique(arr(v,30,h=>{
+ const modo=txt(h.modo,20);if(!['criar','editar'].includes(modo))throw Error('Modo local inválido.');
+ return {id:id(h.id),date:uint(h.date),estado:txt(h.estado,80),modo,objetivo:txt(h.objetivo,4000),criterios:arr(h.criterios,50,c=>txt(c,2000)),permitidos:arr(h.permitidos,60,path),originais:arr(h.originais,60,f=>({caminho:path(f.caminho),sha256:hash(f.sha256)}))};}),'id');}
+function github(v){return unique(arr(v,30,h=>{
+ const conta=h.conta??'pessoal';if(!['pessoal','organizacao'].includes(conta))throw Error('Conta inválida.');
+ const op=txt(h.op,30);if(!['listar','inspecionar','ler','criar','propor','aplicar','status','testar_competencia'].includes(op))throw Error('Operação inválida.');
+ return {id:id(h.id),op,estado:txt(h.estado,100),conta,run:uint(h.run),numero:uint(h.numero),checkpoint:h.checkpoint==null?null:uint(h.checkpoint),time:uint(h.time)};}),'id');}
+function data(v){if(!v||typeof v!=='object'||Object.keys(v).sort().join(',')!=='execucoes,missoes_locais,rascunhos')throw Error('Formato de dados inválido.');return {rascunhos:draft(v.rascunhos),missoes_locais:local(v.missoes_locais),execucoes:github(v.execucoes)};}
+function parse(v){if(typeof v!=='string'||new TextEncoder().encode(v).length>limit)throw Error('Arquivo de migração acima de 2 MB.');const r=JSON.parse(v);
+ if(!r||Object.keys(r).sort().join(',')!=='dados,origem,salvo,schema'||r.schema!==schema||!allowed.includes(r.origem))throw Error('Arquivo não reconhecido.');
+ return {schema,origem:r.origem,salvo:date(r.salvo),dados:data(r.dados)};}
+function read(storage,k,def){const v=storage.getItem(k);return v===null?def:JSON.parse(v);}
+function collect(storage){return data({rascunhos:read(storage,keys.draft,null),missoes_locais:read(storage,keys.local,[]),execucoes:read(storage,keys.git,[])});}
+function equal(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function mergeRecords(current,incoming,max){const m=new Map(current.map(x=>[x.id,x]));for(const x of incoming){
+ if(m.has(x.id)&&!equal(m.get(x.id),x))throw Error('Há versões diferentes do mesmo registro. Nada foi sobrescrito; preserve o backup.');
+ m.set(x.id,x);
+ }if(m.size>max)throw Error('A união ultrapassa o limite do histórico. Nada foi sobrescrito; preserve os dois backups.');return [...m.values()];}
+function mergeDraft(a,b){if(!a)return b;if(!b)return a;return draft({projects:mergeRecords(a.projects,b.projects,200),missions:mergeRecords(a.missions,b.missions,1000),selectedProject:a.selectedProject});}
+function merge(a,b){return data({rascunhos:mergeDraft(a.rascunhos,b.rascunhos),missoes_locais:mergeRecords(a.missoes_locais,b.missoes_locais,30).sort((x,y)=>y.date-x.date),execucoes:mergeRecords(a.execucoes,b.execucoes,30).sort((x,y)=>y.time-x.time)});}
+function write(storage,next){
+ const entries=[[keys.draft,next.rascunhos],[keys.local,next.missoes_locais],[keys.git,next.execucoes]],before=entries.map(([k])=>[k,storage.getItem(k)]);
+ try{for(const [k,v] of entries){if(v===null)storage.removeItem(k);else storage.setItem(k,JSON.stringify(v));}
+  if(!equal(collect(storage),next))throw Error('Gravação não confirmada.');
+ }catch(e){let ok=true;for(const [k,v] of before){try{if(v===null)storage.removeItem(k);else storage.setItem(k,v);}catch{ok=false;}}throw Error(ok?'Não foi possível restaurar. Dados anteriores preservados.':'Falha de armazenamento. Preserve seu arquivo de backup antes de tentar novamente.');}}
+const say=s=>{status.textContent=s;};
+function counts(d){return (d.rascunhos?.projects.length||0)+' projeto(s), '+(d.rascunhos?.missions.length||0)+' rascunho(s), '+d.missoes_locais.length+' registro(s) local(is) e '+d.execucoes.length+' execução(ões) GitHub.';}
+$$('jlMigrationExport').addEventListener('click',()=>{try{
+ const d=collect(window.localStorage),obj={schema,origem:origin,salvo:new Date().toISOString(),dados:d},s=JSON.stringify(obj,null,2);parse(s);
+ const u=URL.createObjectURL(new Blob([s],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='JEAN_LUC_BACKUP_LOCAL_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);say('Backup gerado neste dispositivo: '+counts(d)+' Nenhuma credencial ou arquivo de projeto incluído.');
+ }catch(e){say('Backup não gerado: '+e.message);}});
+$$('jlMigrationImport').addEventListener('change',async e=>{try{
+ const file=e.target.files?.[0];if(!file)return;if(file.size>limit)throw Error('Arquivo acima de 2 MB.');
+ const parsed=parse(await file.text()),before=collect(window.localStorage),proposed=merge(before,parsed.dados);
+ if(!window.JLDialog?.open)throw Error('Confirmação indisponível; nenhum dado foi modificado.');
+ if(!await window.JLDialog.open('Restaurar histórico local',counts(parsed.dados)+' Os registros locais serão unidos sem sobrescrever conflitos. Nenhuma missão será enviada.',{confirm:true,action:'Autorizar restauração local'}))return;
+ if(!equal(before,collect(window.localStorage)))throw Error('O histórico mudou durante a confirmação. Exporte novamente antes de restaurar.');
+ write(window.localStorage,proposed);say('Histórico restaurado e conferido: '+counts(proposed)+' Clique em Recarregar. Nenhuma missão foi iniciada.');$$('jlMigrationReload').hidden=false;
+ }catch(err){say('Não restaurado: '+err.message);}finally{e.target.value='';}});
+$$('jlMigrationReload').addEventListener('click',()=>location.reload());
+})();
