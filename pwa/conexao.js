@@ -222,6 +222,7 @@ function renderMissionHistory(){
  for(const h of rows){const card=el('div','');card.className='statuscard';
   const d=el('div','');d.append(el('strong',h.repo+' · '+h.state),el('p',h.goal||'Pedido original não registrado.'),el('p','CP'+h.checkpoint+(h.date?' · '+new Date(h.date).toLocaleString('pt-BR'):'')));
   if(h.state==='Revisão pendente'){const b=el('button','Continuar teste');b.className='secondary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>reopenReview(h));d.append(b);}
+  if(h.execucaoPublicacao){const pub=el('a','Consultar publicação confirmada ↗');pub.href='https://github.com/marinamartinsquimica-beep/'+encodeURIComponent(h.repo)+'/actions/runs/'+h.execucaoPublicacao;pub.target='_blank';pub.rel='noopener noreferrer';d.append(pub);}
   const a=el('a','Consultar resultado privado ↗');a.href='https://github.com/'+REPO+'/releases/tag/'+encodeURIComponent(h.tag);a.target='_blank';a.rel='noopener noreferrer';card.append(d,a);target.append(card);
  }
  if(!rows.length)target.append(el('p',key?'Nenhuma missão corresponde à busca.':'Conecte-se para recuperar suas missões privadas.'));
@@ -229,15 +230,16 @@ function renderMissionHistory(){
 async function recoverReviews(){
  if(!key||!data||busy||ghBusy||ghRequest)return;ghBusy=true;controls();txt('jlHistoryStatus','Consultando missões privadas…');
  try{
+  await refreshLearning();
   let releases=[],truncated=false;
   for(let page=1;page<=5;page++){const batch=await api('/repos/'+REPO+'/releases?per_page=100&page='+page);if(!Array.isArray(batch))throw Error('Histórico indisponível.');releases.push(...batch);if(batch.length<100)break;if(page===5)truncated=true;}
   const parsed=[];for(const v of releases){try{parsed.push({v,d:JSON.parse(v.body)});}catch{}}
-  const applied=new Set(parsed.filter(({v,d})=>d.schema==='jl-github-resultado-v1'&&d.operacao==='aplicar'&&d.publicado===false&&d.aplicado_em_main===false&&d.testes_operacionais_aprovados===true&&v.tag_name==='jl-github-'+d.solicitacao).map(({d})=>d.aprovacao_sha256));
+  const applied=new Set(parsed.filter(({v,d})=>d.schema==='jl-github-resultado-v1'&&d.operacao==='aplicar'&&d.publicado===false&&d.aplicado_em_main===false&&d.testes_operacionais_aprovados===true&&/^[a-f0-9]{64}$/.test(d.aprovacao_sha256||'')&&v.tag_name==='jl-github-'+d.solicitacao).map(({d})=>d.aprovacao_sha256));
   missionHistory=[];const seen=new Set();
   for(const {v,d} of parsed){if(d.schema!=='jl-github-edicao-v1'||!uuid(d.solicitacao)||!Number.isSafeInteger(d.checkpoint)||v.tag_name!=='jl-estado-cp-'+d.checkpoint+'-'+d.solicitacao||seen.has(d.solicitacao))continue;seen.add(d.solicitacao);
    const local=history.find(h=>h.id===d.solicitacao&&h.estado==='Correção solicitada');
-   const state=applied.has(d.aprovacao_sha256)||history.some(h=>h.id===d.solicitacao&&h.estado==='Aplicado em candidato')?'Aplicado em candidato':local?'Correção solicitada':d.estado==='aguardando_revisao'?'Revisão pendente':'Bloqueado';
-   missionHistory.push({id:d.solicitacao,checkpoint:d.checkpoint,repo:String(d.repositorio||''),goal:String(d.pedido?.objetivo||''),arquivo:String(d.arquivo||''),state,date:v.created_at,tag:v.tag_name});
+   const pub=publicacaoDaMissao(d);const state=pub?'Publicado e verificado':applied.has(d.aprovacao_sha256)||history.some(h=>h.id===d.solicitacao&&h.estado==='Aplicado em candidato')?'Aplicado em candidato':local?'Correção solicitada':d.estado==='aguardando_revisao'?(/^[a-f0-9]{64}$/.test(d.aprovacao_sha256||'')?'Revisão pendente':'Revisão supervisionada'):'Bloqueado';
+   missionHistory.push({id:d.solicitacao,checkpoint:d.checkpoint,repo:String(d.repositorio||''),goal:String(d.pedido?.objetivo||''),arquivo:String(d.arquivo||''),state,date:v.created_at,tag:v.tag_name,execucaoPublicacao:pub?.execucao_publicacao||null});
   }
   missionHistory.sort((a,b)=>b.checkpoint-a.checkpoint);recoverable=missionHistory.filter(h=>h.state==='Revisão pendente');
   const select=$id('jlRecoverSelect');select.replaceChildren(repoOption('','Selecione uma missão para continuar'));
@@ -253,9 +255,10 @@ function clearCandidate(message='Aguardando o resultado. As opções de teste ap
 async function reopenReview(h){
  if(!key||!data||busy||ghBusy||ghRequest||!uuid(h.id)||!Number.isSafeInteger(h.checkpoint))return;
  ghBusy=true;ghRequest=h.id;ghOperation='propor';controls();
- try{const tag='jl-estado-cp-'+h.checkpoint+'-'+h.id;const r=await api('/repos/'+REPO+'/releases/tags/'+tag);
+ try{await refreshLearning();const tag='jl-estado-cp-'+h.checkpoint+'-'+h.id;const r=await api('/repos/'+REPO+'/releases/tags/'+tag);
   const result=JSON.parse(r.body);const expected='TESTE_CANDIDATO_CP'+h.checkpoint+'_'+h.id.slice(0,8)+'.zip';
   if((r.assets||[]).some(x=>x.name===expected))result._assetName=expected;
+  if(publicacaoDaMissao(result))throw Error('Esta missão já foi publicada e verificada. Consulte o histórico.');
   if(result.checkpoint!==h.checkpoint||result.estado!=='aguardando_revisao')throw Error('Revisão divergente.');
   ghRender(result,tag);openGuide('jlReviewPanel');
  }catch(e){txt('jlEditInfo',e.message||'Não foi possível recuperar a revisão.');txt('jlHistoryStatus',e.message||'Não foi possível recuperar a revisão.');}
@@ -300,12 +303,47 @@ async function inspectSelf(){
  }catch(e){txt('jlRepoInfo',e.message);progress('inspecionar',e.message,'Nenhuma alteração.','Bloqueado',1,1);}
  finally{ghBusy=false;controls();}
 }
+function publicacaoValida(p){
+ return !!p&&p.publicacao_verificada===true&&Number.isSafeInteger(p.checkpoint)&&p.checkpoint>0&&Number.isSafeInteger(p.experiencia)&&p.experiencia>0&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.solicitacao||'')&&/^[a-f0-9]{64}$/.test(p.checkpoint_sha256||'')&&/^[a-f0-9]{40}$/.test(p.commit_publicado||'')&&/^[A-Za-z0-9_.-]{1,100}$/.test(p.repositorio||'')&&Number.isSafeInteger(p.execucao_privada)&&p.execucao_privada>0&&Number.isSafeInteger(p.execucao_publicacao)&&p.execucao_publicacao>0;
+}
+function publicacaoDaMissao(m){
+ if(!m||!reusable||!Array.isArray(reusable.publicacoes))return null;
+ return reusable.publicacoes.find(p=>p.checkpoint===m.checkpoint&&p.solicitacao===m.solicitacao&&p.checkpoint_sha256===m.checkpoint_sha256&&p.repositorio===m.repositorio)||null;
+}
+function missaoVerificada(v,tag){
+ if(!v||v.schema!=='jl-github-edicao-v1'||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v.solicitacao||'')||!Number.isSafeInteger(v.checkpoint)||v.checkpoint<1||tag!=='jl-estado-cp-'+v.checkpoint+'-'+v.solicitacao||! /^[a-f0-9]{64}$/.test(v.checkpoint_sha256||'')||! /^[A-Za-z0-9_.-]{1,100}$/.test(v.repositorio||''))return null;
+ return {checkpoint:v.checkpoint,checkpoint_sha256:v.checkpoint_sha256,solicitacao:v.solicitacao,repositorio:v.repositorio,experiencia:Number.isSafeInteger(v.experiencia_candidata)&&v.experiencia_candidata>0?v.experiencia_candidata:null,estado:v.estado};
+}
+function estadoAtualMemoria(){
+ if(!key||!data)return {titulo:'Conecte o Jean Luc para consultar a memória real.',estado:'Desconectado'};
+ const pubs=Array.isArray(reusable?.publicacoes)?reusable.publicacoes.slice().sort((a,b)=>b.checkpoint-a.checkpoint):[];
+ const ultima=pubs[0]||null;
+ const latest=latestPrivate;
+ if(latest&&(!ultima||latest.checkpoint>=ultima.checkpoint)){
+  const p=publicacaoDaMissao(latest);
+  const status=p?'Publicado e verificado':latest.estado==='aguardando_revisao'?'Candidato em revisão':latest.estado==='bloqueada'?'Bloqueado':'Estado não confirmado';
+  return {titulo:'Checkpoint atual: CP'+latest.checkpoint,experiencia:latest.experiencia||p?.experiencia||null,estado:status,repo:latest.repositorio,publicacao:p,ultima:ultima&&(!p||p.checkpoint<ultima.checkpoint)?ultima:null};
+ }
+ if(ultima)return {titulo:'Último checkpoint com publicação verificada: CP'+ultima.checkpoint,experiencia:ultima.experiencia,estado:'Publicado e verificado · consulta ao estado atual pendente',repo:ultima.repositorio,publicacao:ultima};
+ return {titulo:'Checkpoint atual indisponível',estado:'Atualize a memória para verificar o estado atual.'};
+}
+function estadoResumoAtual(){
+ const a=estadoAtualMemoria();
+ if(!key||!data)return a.titulo;
+ return a.titulo+(a.experiencia?' · Experiência '+a.experiencia:'')+' · '+a.estado+(reusable?' · '+reusable.competencias.length+' aprendizados disponíveis':'')+(a.ultima?' · Última publicação verificada: CP'+a.ultima.checkpoint:'');
+}
 function learningCatalog(obj){
  if(!obj||obj.schema!=='jl-aprendizado-reutilizavel-v1'||obj.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(obj.checkpoint)||obj.checkpoint<133||!Number.isSafeInteger(obj.execucao)||obj.publicacao_validada!==true||!Array.isArray(obj.rotas)||!['github_arquivo','github_arquivo_grande','github_projeto','local'].every(r=>obj.rotas.includes(r))||!Array.isArray(obj.competencias)||obj.competencias.length<1||obj.competencias.length>30)throw Error('Catálogo de aprendizado incompatível.');
  const ids=new Set();
  for(const c of obj.competencias){
   if(!c||typeof c.id!=='string'||!/^CP[0-9]+-[A-Z0-9_-]+$/.test(c.id)||ids.has(c.id)||(c.execucao!==undefined&&(!Number.isSafeInteger(c.execucao)||c.execucao<1))||!['nome','descricao','evidencia','limite'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=1000))throw Error('Competência divergente.');
   ids.add(c.id);
+ }
+ if(obj.publicacoes!==undefined){
+  if(!Array.isArray(obj.publicacoes)||obj.publicacoes.length<1||obj.publicacoes.length>100||!obj.publicacoes.every(publicacaoValida))throw Error('Registro de publicações inválido.');
+  const unicos=new Set(obj.publicacoes.map(p=>p.solicitacao));if(unicos.size!==obj.publicacoes.length||obj.publicacoes.some(p=>p.checkpoint>obj.checkpoint))throw Error('Registro de publicações divergente.');
+  const atual=obj.publicacoes.slice().sort((a,b)=>b.checkpoint-a.checkpoint)[0];
+  if(atual.checkpoint!==obj.checkpoint||atual.experiencia!==obj.experiencia||atual.execucao_privada!==obj.execucao)throw Error('Publicação atual divergente.');
  }
  return obj;
 }
@@ -340,7 +378,7 @@ function renderSettings(){
  const active=!!key&&!!data, locked=busy||ghBusy||!!ghRequest||!!requestId;
  txt('jlSettingsConnection',active?'Conectado — privado':'Desconectado');
  txt('jlSettingsSession',active?'Conexão autenticada ao núcleo privado. '+(ghRepos.length?ghRepos.length+' projetos carregados.':'Catálogo ainda não carregado nesta sessão.'):'Conecte sua chave restrita para trabalhar com os projetos privados.');
- txt('jlSettingsMemory',active?'Base histórica CP'+data.checkpoint+' · '+data.licoes_reutilizaveis+' competência(s) anterior(es)'+(reusable?' · '+reusable.competencias.length+' aprendizados CP'+reusable.checkpoint+' disponíveis':'')+(latestPrivate?' · Último checkpoint CP'+latestPrivate.checkpoint:''):'Conecte o Jean Luc para consultar a memória real.');
+ txt('jlSettingsMemory',estadoResumoAtual());
  $id('jlSettingsDisconnect').disabled=!active||locked;$id('jlSettingsRefresh').disabled=!active||locked;
 }
 $id('jlSettingsConnect').addEventListener('click',()=>openGuide('competencias'));
@@ -357,7 +395,7 @@ function controls(){const connected=!!key&&!!data;
  if(typeof ghControls==='function')ghControls();if(typeof nextGuide==='function')nextGuide();
 }
 function disconnect(){reusable=null;resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
- $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlPrivateRun','Nenhuma execução solicitada.');renderLearning();controls();}
+ $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlHistoricalSummary','Histórico indisponível enquanto desconectado.');txt('jlPrivateRun','Nenhuma execução solicitada.');renderLearning();controls();}
 async function api(path,opt={}){
  if(!key||Date.now()-last>15*60*1000){disconnect();throw Error('Sessão encerrada. Conecte novamente.');}
  if(!path.startsWith('/repos/'+REPO+'/')&&path!=='/repos/'+REPO)throw Error('Destino não permitido.');
@@ -392,7 +430,12 @@ window.JLAdminBridge=Object.freeze({
 function endpointData(raw){if(!raw||raw.schema!=='jl-pwa-status-v1'||raw.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(raw.checkpoint)||!Array.isArray(raw.competencias)||!Array.isArray(raw.operacoes)||!raw.operacoes.every(x=>ops.has(x))||raw.publicacao_automatica!==false)throw Error('Resposta do núcleo incompatível.');return raw;}
 function render(){
  renderLearning();
- const b=$id('jlPrivateInfo');b.replaceChildren(el('strong','Memória histórica: '+data.licoes_reutilizaveis+' habilidade(s) aprovada(s)'),el('p','Experiências registradas na base de aprendizado: '+data.experiencias),el('p','Referência da base: CP'+data.checkpoint+(latestPrivate?' · Último checkpoint consultado: CP'+latestPrivate.checkpoint:'')));if(latestPrivate)b.append(el('p','Última missão consultada: '+latestPrivate.repositorio+' · '+latestPrivate.estado));
+ const a=estadoAtualMemoria(),b=$id('jlPrivateInfo');
+ b.replaceChildren(el('strong',a.titulo),el('p',a.experiencia?'Experiência atual: '+a.experiencia:'Experiência atual ainda não verificada.'),el('p','Situação: '+a.estado));
+ if(a.repo)b.append(el('p','Projeto: '+a.repo));
+ if(a.publicacao){const l=el('a','Consultar publicação verificada ↗');l.href='https://github.com/marinamartinsquimica-beep/'+encodeURIComponent(a.publicacao.repositorio)+'/actions/runs/'+a.publicacao.execucao_publicacao;l.target='_blank';l.rel='noopener noreferrer';b.append(l);}
+ if(a.ultima)b.append(el('p','Última publicação anterior verificada: CP'+a.ultima.checkpoint));
+ const hist=$id('jlHistoricalSummary');hist.textContent='Arquivo histórico · CP'+data.checkpoint+' · '+data.experiencias+' experiências registradas naquela época · '+data.licoes_reutilizaveis+' habilidade(s) da base antiga. Não é o checkpoint atual.';
  const list=$id('jlPrivateSkills');list.replaceChildren();
  for(const s of data.competencias){const n=el('div','');n.className='statuscard';n.append(el('strong',String(s.nome||s.id)),el('p','Estado: '+String(s.estado)+' · Reutilização: '+String(s.transferencia)));if(typeof s.descricao==='string'&&s.descricao.trim())n.append(el('p',s.descricao));list.append(n);}
  txt('jlPrivateState','Conectado — privado');
@@ -403,7 +446,7 @@ async function refresh(){
  const decoded=Uint8Array.from(atob(r.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
  data=endpointData(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(decoded)));
  await refreshLearning();
- try{const releases=await api('/repos/'+REPO+'/releases?per_page=100');for(const x of releases){try{const v=JSON.parse(x.body);if(v.schema==='jl-github-edicao-v1'&&Number.isSafeInteger(v.checkpoint)&&v.checkpoint>=data.checkpoint&&x.tag_name==='jl-estado-cp-'+v.checkpoint+'-'+v.solicitacao&&/^[a-f0-9]{64}$/.test(v.checkpoint_sha256||'')&&(!latestPrivate||v.checkpoint>latestPrivate.checkpoint))latestPrivate={checkpoint:v.checkpoint,estado:v.estado==='aguardando_revisao'?'aguardando revisão':v.estado,repositorio:v.repositorio};}catch{}}}catch{}
+ latestPrivate=null;try{const releases=await api('/repos/'+REPO+'/releases?per_page=100');for(const x of releases){try{const v=missaoVerificada(JSON.parse(x.body),x.tag_name);if(v&&v.checkpoint>=data.checkpoint&&(!latestPrivate||v.checkpoint>latestPrivate.checkpoint))latestPrivate=v;}catch{}}}catch{}
  render();
 }
 // Credencial somente no gerenciador de senhas do navegador, por opção expressa.
@@ -516,7 +559,7 @@ function ghRender(result,tag){
  if(ghOperation==='propor'){
   if(result.schema!=='jl-github-edicao-v1'||result.solicitacao!==ghRequest||result.operacao!=='propor'||result.publicado!==false||result.alterou_projeto!==false)throw Error('Candidato divergente.');
   clearCandidate();
-  if(Number.isSafeInteger(result.checkpoint)&&(!latestPrivate||result.checkpoint>=latestPrivate.checkpoint)){latestPrivate={checkpoint:result.checkpoint,estado:result.estado==='aguardando_revisao'?'aguardando revisão':result.estado,repositorio:result.repositorio};if(data)render();}
+  const atual=missaoVerificada(result,tag);if(atual&&(!latestPrivate||atual.checkpoint>=latestPrivate.checkpoint)){latestPrivate=atual;if(data)render();}
   const analysis=result.analise_projeto;
  if(analysis&&analysis.schema==='jl-analise-projeto-v1'){const paths=(analysis.arquivos_relevantes||[]).map(x=>String(x.caminho));txt('jlPlanEvidence',String(analysis.diagnostico||'')+' · '+analysis.arquivos_lidos+' arquivos lidos.'+(paths.length?' Arquivos relevantes: '+paths.join(', '):''));}
  const detail=result.estado==='aguardando_revisao'?'Candidato isolado. Sintaxe verificada; aguarda testes operacionais.'+(Array.isArray(result.arquivos_alterados)?' '+result.arquivos_alterados.length+' arquivo(s) em um único candidato.':''):('Bloqueio: '+(result.bloqueio||result.diagnostico||'consulte o resultado privado'));
