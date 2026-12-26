@@ -16,7 +16,7 @@ const PROTECTED_IDS=new Set([1507895165,1509878819,1513051781,1513052049]);
 function protectedRepo(r){return PROTECTED_NAMES.has(String(r?.nome||'').toLowerCase())||PROTECTED_IDS.has(r?.id)}
 function officialOrigin(){return !!JL_SEDE.origin&&window.isSecureContext===true&&location.origin===JL_SEDE.origin&&location.pathname.startsWith(JL_SEDE.base)}
 function validCore(meta){return meta?.full_name===REPO&&meta.private===true&&meta.id===JL_SEDE.coreId&&meta.default_branch==='main'}
-function ownSelfEnabled(){return JL_SEDE_PERFIL==='pessoal'}
+function ownSelfEnabled(){return ['pessoal','organizacao'].includes(JL_SEDE_PERFIL)}
 const statusPath='/repos/'+REPO+'/contents/cloud/pwa/status.json?ref=main';
 const workflow='/repos/'+REPO+'/actions/workflows/jean-luc-pwa.yml';
 const ops=new Set(['status','testar_competencia']);
@@ -360,16 +360,21 @@ function fillProjectChoices(s,repos){
  for(const r of repos){if(typeof r.nome!=='string'||! /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(r.nome)||protectedRepo(r))continue;s.append(repoOption(r.nome,expectedOwner(ghAccount)+'/'+r.nome+(r.privado?' (privado)':' (público)')));}
 }
 async function inspectSelf(){
- if(!ownSelfEnabled()){txt('jlRepoInfo','Automelhoria na nova sede depende de homologação específica. Núcleo e interface protegidos.');return;}
+ if(!ownSelfEnabled()||ghAccount!==JL_SEDE.conta){txt('jlRepoInfo','Automelhoria na nova sede depende de homologação específica. Núcleo e interface protegidos.');return;}
  if(!key||!data||busy||ghBusy||ghRequest)return;
  ghBusy=true;controls();clearCandidate();progress('inspecionar','Consultando registro próprio público','Somente leitura do registro de extensões.','Consultando');
  try{const base=API+'/repos/'+JL_SEDE.owner+'/'+SELF_REPO;
+  const mr=await fetch(base,{cache:'no-store',credentials:'omit',redirect:'error'});if(!mr.ok)throw Error('Identidade da interface indisponível');
+  const meta=await mr.json();if(meta.id!==JL_SEDE.selfId||meta.full_name!==JL_SEDE.owner+'/'+SELF_REPO||meta.private!==false||meta.archived||meta.default_branch!=='main'||(JL_SEDE_PERFIL==='organizacao'&&meta.owner?.id!==ORG_ACCOUNT_ID))throw Error('Identidade própria divergente');
   const rr=await fetch(base+'/git/ref/heads/main',{cache:'no-store',credentials:'omit'});if(!rr.ok)throw Error('Versão da interface indisponível');
   const commit=(await rr.json()).object?.sha;if(!/^[a-f0-9]{40}$/.test(commit||''))throw Error('Versão própria divergente');
   const res=await fetch(base+'/contents/'+SELF_PATH+'?ref='+commit,{cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('Registro de extensões indisponível');
-  const f=await res.json();if(f.path!==SELF_PATH||f.encoding!=='base64'||! /^[a-f0-9]{40}$/.test(f.sha||'')||f.size>12000)throw Error('Registro próprio divergente');
-  registry(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),x=>x.charCodeAt(0)))));
-  ghTree={repositorio:SELF_REPO,ramo:'main',commit,arquivos:[{caminho:SELF_PATH,blob:f.sha,bytes:f.size}],automelhoria:true};
+  const f=await res.json();if(f.path!==SELF_PATH||f.encoding!=='base64'||! /^[a-f0-9]{40}$/.test(f.sha||'')||!Number.isSafeInteger(f.size)||f.size<0||f.size>12000||typeof f.content!=='string')throw Error('Registro próprio divergente');
+  const raw=Uint8Array.from(atob(f.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
+  const header=new TextEncoder().encode('blob '+raw.length+'\0'),bytes=new Uint8Array(header.length+raw.length);bytes.set(header);bytes.set(raw,header.length);
+  if(raw.length!==f.size||hexBytes(await crypto.subtle.digest('SHA-1',bytes))!==f.sha)throw Error('Hash do registro próprio divergente');
+  registry(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)));
+  ghTree={repositorio:SELF_REPO,repositorio_id:JL_SEDE.selfId,ramo:'main',commit,arquivos:[{caminho:SELF_PATH,blob:f.sha,bytes:f.size}],automelhoria:true,...(JL_SEDE_PERFIL==='organizacao'?{conta:JL_SEDE.owner,conta_id:ORG_ACCOUNT_ID}:{})};
   const sel=$id('jlRepoFile');sel.replaceChildren(repoOption('', 'Selecione...'),repoOption(SELF_PATH,SELF_PATH));sel.value=SELF_PATH;
   txt('jlRepoInfo','Automelhoria supervisionada · revisão '+commit.slice(0,12)+' · apenas registro declarativo.');
   txt('jlRepoFileInfo','Registro lido e esquema validado. Nenhuma alteração.');
@@ -724,16 +729,19 @@ async function ghDispatch(op,fields={}){
  if(!key||!data||busy||ghBusy||ghRequest||requestId)return;
  if(!['listar','inspecionar','ler','criar','propor','aplicar'].includes(op))return;
  let project=null;
+ const auto=fields.modo==='automelhoria';
+ const own=ownSelfEnabled()&&ghAccount===JL_SEDE.conta&&fields.repositorio===SELF_REPO&&['propor','aplicar'].includes(op);
+ if(auto&&!own){txt('jlRepoMessage','Automelhoria fora da interface própria.');return;}
  if(ghAccount==='organizacao'){
-  if(op==='criar'||fields.modo==='automelhoria'||(op==='aplicar'&&String(fields.repositorio||'').toLowerCase()==='radar-regulatorio')){txt('jlRepoMessage','Operação ainda não autorizada nesta organização.');return;}
+  if(op==='criar'||(op==='aplicar'&&String(fields.repositorio||'').toLowerCase()==='radar-regulatorio')){txt('jlRepoMessage','Operação ainda não autorizada nesta organização.');return;}
   if(op!=='listar'){
    const chosen=op==='aplicar'?editResult:['ler','propor'].includes(op)?ghTree:null;
-   if(chosen){if(!orgIdentity(chosen)||chosen.repositorio!==fields.repositorio){txt('jlRepoMessage','Identidade do projeto divergente.');return;}project={nome:chosen.repositorio,id:chosen.repositorio_id};}
+   if(chosen){if(!orgIdentity(chosen)||chosen.repositorio!==fields.repositorio||(auto&&(chosen.repositorio_id!==JL_SEDE.selfId||!(chosen.automelhoria===true||chosen.modo==='automelhoria')))){txt('jlRepoMessage','Identidade do projeto divergente.');return;}project={nome:chosen.repositorio,id:chosen.repositorio_id};}
    else if(op==='inspecionar'){const matches=ghRepos.filter(r=>validOrgRepo(r)&&r.nome===fields.repositorio);if(matches.length!==1){txt('jlRepoMessage','Escolha um projeto autorizado da organização.');return;}project={nome:matches[0].nome,id:matches[0].id};}
    else {txt('jlRepoMessage','Escolha o projeto antes da missão.');return;}
   }
  }
- if(PROTECTED_NAMES.has(String(fields?.repositorio||'').toLowerCase())&&!(ownSelfEnabled()&&fields.modo==='automelhoria'&&fields.repositorio===SELF_REPO)){txt('jlRepoMessage','Núcleo protegido: edição comum não permitida.');return;}
+ if(PROTECTED_NAMES.has(String(fields?.repositorio||'').toLowerCase())&&!(own&&auto)){txt('jlRepoMessage','Núcleo protegido: edição comum não permitida.');return;}
  ghRequestProject=project;ghRequestAccount=ghAccount;ghRequest=crypto.randomUUID();ghOperation=op;ghFlow=['propor','aplicar'].includes(op)?editWorkflow:ghWorkflow;ghRunId=null;ghStarted=Date.now();ghApplyTarget=op==='aplicar'?(String(fields.release||'').match(/^jl-estado-cp-\d+-([a-f0-9-]{36})$/)||[])[1]||null:null;ghBusy=true;savePending();controls();
  openGuide('jlProgressCard');txt('jlRepoRun','Solicitação privada sendo enviada.');txt('jlRepoMessage','');progress(op,'Enviando solicitação privada','Aguarde o registro no GitHub. Não envie outra vez.','Enviando');
  if(op==='aplicar')clearCandidate('Aplicação em ramo candidato iniciada.');
