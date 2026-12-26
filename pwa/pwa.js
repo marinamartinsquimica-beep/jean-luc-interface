@@ -18,7 +18,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
  let refreshing=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!refreshing){refreshing=true;location.reload()}});
 }else appStatus('Abra a versão hospedada em HTTPS para instalar.');
 
-// 0.12.2 — Mobile-first navigation e localização dos controles PWA.
+// 0.12.3 — Mobile-first navigation e localização dos controles PWA.
 // Não altera conexão privada, autorizações, execução, arquivos ou publicação.
 (()=>{
 const q=id=>document.getElementById(id),mq=window.matchMedia('(max-width:760px)');
@@ -41,7 +41,7 @@ new MutationObserver(refreshNotice).observe(status,{childList:true,subtree:true,
 mq.addEventListener('change',refreshNotice);refreshNotice();
 })();
 
-// JEAN LUC — 0.12.2 | Um padrão de avisos, decisões e permissões nativas.
+// JEAN LUC — 0.12.3 | Um padrão de avisos, decisões e permissões nativas.
 // O navegador conserva os próprios avisos de segurança. A ação nativa só é chamada
 // no clique explícito de confirmação, conservando a ativação do usuário.
 window.JLDialog=(()=>{
