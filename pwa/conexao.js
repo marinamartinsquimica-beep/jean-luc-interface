@@ -6,6 +6,8 @@ const statusPath='/repos/'+REPO+'/contents/cloud/pwa/status.json?ref=main';
 const workflow='/repos/'+REPO+'/actions/workflows/jean-luc-pwa.yml';
 const ops=new Set(['status','testar_competencia']);
 let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,privateOp=null;
+let reusable=null;
+const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let trial=null,internalReport=null,trialRows=[],recoverable=[],missionHistory=[],revisionContext=null,latestPrivate=null;
 const editWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-editar.yml';
@@ -298,11 +300,47 @@ async function inspectSelf(){
  }catch(e){txt('jlRepoInfo',e.message);progress('inspecionar',e.message,'Nenhuma alteração.','Bloqueado',1,1);}
  finally{ghBusy=false;controls();}
 }
+function learningCatalog(obj){
+ if(!obj||obj.schema!=='jl-aprendizado-reutilizavel-v1'||obj.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(obj.checkpoint)||obj.checkpoint<133||!Number.isSafeInteger(obj.execucao)||obj.publicacao_validada!==true||!Array.isArray(obj.rotas)||!['github_arquivo','github_arquivo_grande','github_projeto','local'].every(r=>obj.rotas.includes(r))||!Array.isArray(obj.competencias)||obj.competencias.length<1||obj.competencias.length>30)throw Error('Catálogo de aprendizado incompatível.');
+ const ids=new Set();
+ for(const c of obj.competencias){
+  if(!c||typeof c.id!=='string'||!/^CP[0-9]+-[A-Z0-9_-]+$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=1000))throw Error('Competência divergente.');
+  ids.add(c.id);
+ }
+ return obj;
+}
+async function refreshLearning(){
+ reusable=null;
+ try{
+  const f=await api(learningPath);
+  if(!f||f.encoding!=='base64'||f.path!=='cloud/pwa/aprendizado.json'||typeof f.content!=='string'||f.content.length>24000||! /^[a-f0-9]{40}$/.test(f.sha||''))throw Error('Catálogo indisponível.');
+  const raw=Uint8Array.from(atob(f.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
+  if(raw.length>16000||raw.length!==f.size)throw Error('Tamanho do catálogo divergente.');
+  const head=new TextEncoder().encode('blob '+raw.length+'\0'),buf=new Uint8Array(head.length+raw.length);buf.set(head);buf.set(raw,head.length);
+  if(hexBytes(await crypto.subtle.digest('SHA-1',buf))!==f.sha)throw Error('Hash do catálogo divergente.');
+  reusable=learningCatalog(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)));
+ }catch{reusable=null;}
+ renderLearning();
+}
+function renderLearning(){
+ const active=!!key&&!!data&&!!reusable;
+ const msg=active?reusable.competencias.length+' aprendizados do CP'+reusable.checkpoint+' incorporados às missões. Uso automático quando pertinente; sem chamadas extras ao modelo.':key&&data?'Não foi possível confirmar o catálogo atual. Atualize a memória em Configurações.':'Conecte o núcleo para verificar os aprendizados disponíveis.';
+ for(const id of ['jlMissionLearning','jlLocalLearning','jlReusableState'])txt(id,msg);
+ const list=$id('jlReusableSkills');list.replaceChildren();
+ if(!active)return;
+ for(const c of reusable.competencias){
+  const card=el('div','');card.className='statuscard';card.append(el('strong',c.nome),el('p',c.descricao),el('p','Evidência: '+c.evidencia),el('p','Limite: '+c.limite));list.append(card);
+ }
+ const link=el('a','Consultar execução privada comprovada ↗');link.href='https://github.com/'+REPO+'/actions/runs/'+reusable.execucao;link.target='_blank';link.rel='noopener noreferrer';list.append(link);
+}
+function showLearning(){const d=$id('jlLearningDetails');if(d)d.open=true;openGuide('jlReusableState');}
+$id('jlMissionLearningOpen').addEventListener('click',showLearning);
+$id('jlLocalLearningOpen').addEventListener('click',showLearning);
 function renderSettings(){
  const active=!!key&&!!data, locked=busy||ghBusy||!!ghRequest||!!requestId;
  txt('jlSettingsConnection',active?'Conectado — privado':'Desconectado');
  txt('jlSettingsSession',active?'Conexão autenticada ao núcleo privado. '+(ghRepos.length?ghRepos.length+' projetos carregados.':'Catálogo ainda não carregado nesta sessão.'):'Conecte sua chave restrita para trabalhar com os projetos privados.');
- txt('jlSettingsMemory',active?'Base CP'+data.checkpoint+' · '+data.licoes_reutilizaveis+' competências reutilizáveis'+(latestPrivate?' · Último checkpoint CP'+latestPrivate.checkpoint:''):'Conecte o Jean Luc para consultar a memória real.');
+ txt('jlSettingsMemory',active?'Base histórica CP'+data.checkpoint+' · '+data.licoes_reutilizaveis+' competência(s) anterior(es)'+(reusable?' · '+reusable.competencias.length+' aprendizados CP'+reusable.checkpoint+' disponíveis':'')+(latestPrivate?' · Último checkpoint CP'+latestPrivate.checkpoint:''):'Conecte o Jean Luc para consultar a memória real.');
  $id('jlSettingsDisconnect').disabled=!active||locked;$id('jlSettingsRefresh').disabled=!active||locked;
 }
 $id('jlSettingsConnect').addEventListener('click',()=>openGuide('competencias'));
@@ -318,8 +356,8 @@ function controls(){const connected=!!key&&!!data;
  if(connected&&(requestId||ghRequest)){$id('jlRunStatus').disabled=true;$id('jlRunSkill').disabled=true;}
  if(typeof ghControls==='function')ghControls();if(typeof nextGuide==='function')nextGuide();
 }
-function disconnect(){resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
- $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlPrivateRun','Nenhuma execução solicitada.');controls();}
+function disconnect(){reusable=null;resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
+ $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlPrivateRun','Nenhuma execução solicitada.');renderLearning();controls();}
 async function api(path,opt={}){
  if(!key||Date.now()-last>15*60*1000){disconnect();throw Error('Sessão encerrada. Conecte novamente.');}
  if(!path.startsWith('/repos/'+REPO+'/')&&path!=='/repos/'+REPO)throw Error('Destino não permitido.');
@@ -353,7 +391,8 @@ window.JLAdminBridge=Object.freeze({
 });
 function endpointData(raw){if(!raw||raw.schema!=='jl-pwa-status-v1'||raw.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(raw.checkpoint)||!Array.isArray(raw.competencias)||!Array.isArray(raw.operacoes)||!raw.operacoes.every(x=>ops.has(x))||raw.publicacao_automatica!==false)throw Error('Resposta do núcleo incompatível.');return raw;}
 function render(){
- const b=$id('jlPrivateInfo');b.replaceChildren(el('strong','Habilidades reutilizáveis aprovadas: '+data.licoes_reutilizaveis),el('p','Experiências registradas na base de aprendizado: '+data.experiencias),el('p','Referência da base: CP'+data.checkpoint+(latestPrivate?' · Último checkpoint consultado: CP'+latestPrivate.checkpoint:'')));if(latestPrivate)b.append(el('p','Última missão consultada: '+latestPrivate.repositorio+' · '+latestPrivate.estado));
+ renderLearning();
+ const b=$id('jlPrivateInfo');b.replaceChildren(el('strong','Memória histórica: '+data.licoes_reutilizaveis+' habilidade(s) aprovada(s)'),el('p','Experiências registradas na base de aprendizado: '+data.experiencias),el('p','Referência da base: CP'+data.checkpoint+(latestPrivate?' · Último checkpoint consultado: CP'+latestPrivate.checkpoint:'')));if(latestPrivate)b.append(el('p','Última missão consultada: '+latestPrivate.repositorio+' · '+latestPrivate.estado));
  const list=$id('jlPrivateSkills');list.replaceChildren();
  for(const s of data.competencias){const n=el('div','');n.className='statuscard';n.append(el('strong',String(s.nome||s.id)),el('p','Estado: '+String(s.estado)+' · Reutilização: '+String(s.transferencia)));if(typeof s.descricao==='string'&&s.descricao.trim())n.append(el('p',s.descricao));list.append(n);}
  txt('jlPrivateState','Conectado — privado');
@@ -363,6 +402,7 @@ async function refresh(){
  if(!r||r.encoding!=='base64'||typeof r.content!=='string'||r.content.length>100000)throw Error('Metadados indisponíveis.');
  const decoded=Uint8Array.from(atob(r.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
  data=endpointData(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(decoded)));
+ await refreshLearning();
  try{const releases=await api('/repos/'+REPO+'/releases?per_page=100');for(const x of releases){try{const v=JSON.parse(x.body);if(v.schema==='jl-github-edicao-v1'&&Number.isSafeInteger(v.checkpoint)&&v.checkpoint>=data.checkpoint&&x.tag_name==='jl-estado-cp-'+v.checkpoint+'-'+v.solicitacao&&/^[a-f0-9]{64}$/.test(v.checkpoint_sha256||'')&&(!latestPrivate||v.checkpoint>latestPrivate.checkpoint))latestPrivate={checkpoint:v.checkpoint,estado:v.estado==='aguardando_revisao'?'aguardando revisão':v.estado,repositorio:v.repositorio};}catch{}}}catch{}
  render();
 }
