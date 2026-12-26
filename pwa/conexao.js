@@ -374,9 +374,9 @@ async function refreshLearning(){
  reusable=null;
  try{
   const f=await api(learningPath);
-  if(!f||f.encoding!=='base64'||f.path!=='cloud/pwa/aprendizado.json'||typeof f.content!=='string'||f.content.length>24000||! /^[a-f0-9]{40}$/.test(f.sha||''))throw Error('Catálogo indisponível.');
+  if(!f||f.encoding!=='base64'||f.path!=='cloud/pwa/aprendizado.json'||typeof f.content!=='string'||f.content.length>36000||! /^[a-f0-9]{40}$/.test(f.sha||''))throw Error('Catálogo indisponível.');
   const raw=Uint8Array.from(atob(f.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
-  if(raw.length>16000||raw.length!==f.size)throw Error('Tamanho do catálogo divergente.');
+  if(raw.length>24000||raw.length!==f.size)throw Error('Tamanho do catálogo divergente.');
   const head=new TextEncoder().encode('blob '+raw.length+'\0'),buf=new Uint8Array(head.length+raw.length);buf.set(head);buf.set(raw,head.length);
   if(hexBytes(await crypto.subtle.digest('SHA-1',buf))!==f.sha)throw Error('Hash do catálogo divergente.');
   reusable=learningCatalog(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)));
