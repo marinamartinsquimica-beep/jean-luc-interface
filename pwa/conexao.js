@@ -344,6 +344,12 @@ window.JLLocalPublishBridge=Object.freeze({
  const runs=await api(wf+'/runs?event=workflow_dispatch&per_page=20');const a=(runs.workflow_runs||[]).filter(r=>r.display_title===title+id&&r.head_branch==='main');if(a.length>1)throw Error('Execução ambígua.');const r=a[0];if(r?.status==='completed'&&r.conclusion!=='success')return {result:{estado:'bloqueada'}};return {status:r?.status||'aguardando registro'};
  }
 });
+window.JLAdminBridge=Object.freeze({
+ dispatch:async input=>{if(!key||!data||!uuid(input?.solicitacao)||requestId||ghRequest||busy||ghBusy||!['preparar','aplicar','verificar'].includes(input.operacao))throw Error('Conecte a sessão e aguarde as outras operações.');return api('/repos/'+REPO+'/actions/workflows/jean-luc-admin.yml/dispatches',{method:'POST',body:{ref:'main',inputs:input}})},
+ status:async id=>{if(!uuid(id))throw Error('Identificador inválido.');const prefix='jl-admin-';try{const r=await api('/repos/'+REPO+'/releases/tags/'+prefix+id);if(r.tag_name!==prefix+id||typeof r.body!=='string'||r.body.length>64000)throw Error('Resultado administrativo divergente.');return {result:JSON.parse(r.body)}}catch(e){if(!String(e.message).includes('404'))throw e}
+ const x=await api('/repos/'+REPO+'/actions/workflows/jean-luc-admin.yml/runs?event=workflow_dispatch&per_page=20');const a=(x.workflow_runs||[]).filter(r=>r.display_title==='Jean Luc Administração '+id&&r.head_branch==='main');if(a.length>1)throw Error('Execução ambígua; não repita.');const r=a[0];if(r?.status==='completed'&&r.conclusion!=='success')return {result:{estado:'bloqueada',run:r.id}};return {status:r?.status||'aguardando registro',run:r?.id};
+ }
+});
 function endpointData(raw){if(!raw||raw.schema!=='jl-pwa-status-v1'||raw.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(raw.checkpoint)||!Array.isArray(raw.competencias)||!Array.isArray(raw.operacoes)||!raw.operacoes.every(x=>ops.has(x))||raw.publicacao_automatica!==false)throw Error('Resposta do núcleo incompatível.');return raw;}
 function render(){
  const b=$id('jlPrivateInfo');b.replaceChildren(el('strong','Habilidades reutilizáveis aprovadas: '+data.licoes_reutilizaveis),el('p','Experiências registradas na base de aprendizado: '+data.experiencias),el('p','Referência da base: CP'+data.checkpoint+(latestPrivate?' · Último checkpoint consultado: CP'+latestPrivate.checkpoint:'')));if(latestPrivate)b.append(el('p','Última missão consultada: '+latestPrivate.repositorio+' · '+latestPrivate.estado));
@@ -516,9 +522,9 @@ function ghRender(result,tag){
   txt('jlRepoInfo',result.repositorio+' · '+result.ramo+' · commit '+result.commit.slice(0,12)+' · '+result.total_elegiveis+' arquivo(s) elegível(is)'+(result.incompleto?' (listagem parcial)':''));
  }else if(result.operacao==='ler'){
   txt('jlRepoFileInfo',result.arquivo+' · '+result.linhas+' linhas · '+result.bytes+' bytes · SHA verificado: '+result.sha256.slice(0,12)+'. Código lido pelo núcleo sem copiar sua íntegra para o catálogo.');
- }else if(result.operacao==='aplicar'){if(result.aplicado_em_main!==false||result.testes_operacionais_aprovados!==true||! /^[a-f0-9]{40}$/.test(result.commit||''))throw Error('Resultado de aplicação divergente.');editResult=null;txt('jlEditInfo','Candidato aplicado em '+result.ramo_candidato+' · commit '+result.commit+'. Main e publicação preservados.');clear('jlEditDownload');}else if(result.operacao==='criar'&&result.criado===true&&result.privado===true){
-  const div=$id('jlRepoRun');div.replaceChildren(el('strong','Repositório privado criado: '+result.repositorio),el('p','Autorize o novo projeto na instalação da GitHub App e atualize a lista.'));
-  const a=el('a','Abrir repositório privado ↗');a.href='https://github.com/marinamartinsquimica-beep/'+encodeURIComponent(result.repositorio);a.target='_blank';a.rel='noopener noreferrer';div.append(a);
+ }else if(result.operacao==='aplicar'){if(result.aplicado_em_main!==false||result.testes_operacionais_aprovados!==true||! /^[a-f0-9]{40}$/.test(result.commit||''))throw Error('Resultado de aplicação divergente.');editResult=null;txt('jlEditInfo','Candidato aplicado em '+result.ramo_candidato+' · commit '+result.commit+'. Main e publicação preservados.');clear('jlEditDownload');}else if(result.operacao==='criar'&&result.criado===true&&typeof result.privado==='boolean'&&result.publicado===false){
+  const div=$id('jlRepoRun');div.replaceChildren(el('strong','Repositório '+(result.privado?'privado':'público')+' criado: '+result.repositorio),el('p','Autorize o novo projeto na instalação da GitHub App e atualize a lista.'));
+  const a=el('a','Abrir repositório ↗');a.href='https://github.com/marinamartinsquimica-beep/'+encodeURIComponent(result.repositorio);a.target='_blank';a.rel='noopener noreferrer';div.append(a);
  }
  txt('jlRepoMessage','Resultado privado verificado.');
 }
@@ -578,8 +584,9 @@ $id('jlRepoCheck').addEventListener('click',ghCheck);
 $id('jlRepoCreate').addEventListener('click',async()=>{
  const n=$id('jlRepoName').value.trim(),desc=$id('jlRepoDescription').value.trim();
  if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(n)||desc.length>250){txt('jlRepoMessage','Nome ou descrição inválido.');return;}
- if(!await central('Criar repositório privado','Criar '+n+' na sua conta GitHub, com README inicial? Nenhuma publicação.',{confirm:true,action:'Criar privado'}))return;
- return ghDispatch('criar',{repositorio:n,descricao:desc,confirmar:'CRIAR_PRIVADO'});
+ const priv=$id('jlRepoVisibility').value==='privado';
+ if(!await central('Criar repositório '+(priv?'privado':'público'),'Criar '+n+' com README inicial? '+(priv?'Somente pessoas autorizadas poderão ver o repositório.':'O repositório ficará visível na internet.')+' Nenhum site será publicado.',{confirm:true,action:'Criar '+(priv?'privado':'público')}))return;
+ return ghDispatch('criar',{repositorio:n,descricao:desc,confirmar:priv?'CRIAR_PRIVADO':'CRIAR_PUBLICO'});
 });
 $id('jlEditReport').addEventListener('change',()=>{internalReport=null;controls();});
 $id('jlOpenPreview')?.addEventListener('click',openTrialPreview);$id('jlTrialReport')?.addEventListener('click',makeTrialReport);$id('jlTrialDownload')?.addEventListener('click',downloadTrialReport);$id('jlPreviewDialog')?.addEventListener('close',()=>{$id('jlPreviewFrame').srcdoc='';$id('jlPreviewFrame').setAttribute('sandbox','');});
