@@ -1,7 +1,7 @@
 // MARINA MARTINS COSTA — 2026 | cache exclusivamente da interface.
-const VERSION='jean-luc-ui-0.12.11';
+const VERSION='jean-luc-ui-0.12.12';
 const ROOT=new URL('./',self.location.href);
-const FILES=['./','index.html','manifest.webmanifest','app.js','projects.js','projects.js?v=0.11','pwa.js','pwa.js?v=0.12.11','conexao.js','conexao.js?v=0.12.11','extensoes.json','extensoes.json?v=0.12.11','local-core.js','local-core.js?v=0.12.11','local-ui.js','local-ui.js?v=0.12.11','local-publish.js','local-publish.js?v=0.12.11','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
+const FILES=['./','index.html','manifest.webmanifest','app.js','projects.js','projects.js?v=0.11','pwa.js','pwa.js?v=0.12.12','conexao.js','conexao.js?v=0.12.12','extensoes.json','extensoes.json?v=0.12.12','local-core.js','local-core.js?v=0.12.12','local-ui.js','local-ui.js?v=0.12.12','local-publish.js','local-publish.js?v=0.12.12','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
 const ALLOWED=new Set(FILES.map(p=>new URL(p,ROOT).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('jean-luc-ui-')&&k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
