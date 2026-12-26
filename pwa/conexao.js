@@ -304,7 +304,7 @@ function learningCatalog(obj){
  if(!obj||obj.schema!=='jl-aprendizado-reutilizavel-v1'||obj.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(obj.checkpoint)||obj.checkpoint<133||!Number.isSafeInteger(obj.execucao)||obj.publicacao_validada!==true||!Array.isArray(obj.rotas)||!['github_arquivo','github_arquivo_grande','github_projeto','local'].every(r=>obj.rotas.includes(r))||!Array.isArray(obj.competencias)||obj.competencias.length<1||obj.competencias.length>30)throw Error('Catálogo de aprendizado incompatível.');
  const ids=new Set();
  for(const c of obj.competencias){
-  if(!c||typeof c.id!=='string'||!/^CP[0-9]+-[A-Z0-9_-]+$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=1000))throw Error('Competência divergente.');
+  if(!c||typeof c.id!=='string'||!/^CP[0-9]+-[A-Z0-9_-]+$/.test(c.id)||ids.has(c.id)||(c.execucao!==undefined&&(!Number.isSafeInteger(c.execucao)||c.execucao<1))||!['nome','descricao','evidencia','limite'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=1000))throw Error('Competência divergente.');
   ids.add(c.id);
  }
  return obj;
@@ -324,12 +324,12 @@ async function refreshLearning(){
 }
 function renderLearning(){
  const active=!!key&&!!data&&!!reusable;
- const msg=active?reusable.competencias.length+' aprendizados do CP'+reusable.checkpoint+' incorporados às missões. Uso automático quando pertinente; sem chamadas extras ao modelo.':key&&data?'Não foi possível confirmar o catálogo atual. Atualize a memória em Configurações.':'Conecte o núcleo para verificar os aprendizados disponíveis.';
+ const msg=active?reusable.competencias.length+' aprendizados cumulativos até CP'+reusable.checkpoint+' incorporados às missões. Uso automático quando pertinente; sem chamadas extras ao modelo.':key&&data?'Não foi possível confirmar o catálogo atual. Atualize a memória em Configurações.':'Conecte o núcleo para verificar os aprendizados disponíveis.';
  for(const id of ['jlMissionLearning','jlLocalLearning','jlReusableState'])txt(id,msg);
  const list=$id('jlReusableSkills');list.replaceChildren();
  if(!active)return;
  for(const c of reusable.competencias){
-  const card=el('div','');card.className='statuscard';card.append(el('strong',c.nome),el('p',c.descricao),el('p','Evidência: '+c.evidencia),el('p','Limite: '+c.limite));list.append(card);
+  const card=el('div','');card.className='statuscard';card.append(el('strong',c.nome),el('p',c.descricao),el('p','Evidência: '+c.evidencia),el('p','Limite: '+c.limite));if(Number.isSafeInteger(c.execucao)){const prova=el('a','Consultar evidência desta competência ↗');prova.href='https://github.com/'+REPO+'/actions/runs/'+c.execucao;prova.target='_blank';prova.rel='noopener noreferrer';card.append(prova);}list.append(card);
  }
  const link=el('a','Consultar execução privada comprovada ↗');link.href='https://github.com/'+REPO+'/actions/runs/'+reusable.execucao;link.target='_blank';link.rel='noopener noreferrer';list.append(link);
 }
