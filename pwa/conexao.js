@@ -147,7 +147,8 @@ function nextGuide(){
   if(ghRequest||ghBusy||requestId||busy){id='jlProgressCard';label='Acompanhar execução →';detail='Jean Luc está trabalhando. Não repita o pedido.';}
   else if(revisionContext){id='jlRevisionFeedback';label='Continuar correção →';detail='A versão anterior foi preservada. Complete o que precisa mudar.';}
   else if(editResult){id='jlReviewPanel';label='Testar candidato preparado →';detail='Sua decisão é necessária antes de aplicar qualquer alteração.';}
-  else if(!ghRepos.length){id='github-projetos';label='Carregar meus projetos →';detail='Clique em Carregar meus projetos para consultar o catálogo privado.';}
+  else if($id('jlRepoSelect').children.length<=1){id='github-projetos';label='Carregar meus projetos →';detail='Clique em Carregar meus projetos para consultar o catálogo privado.';}
+  else if($id('jlRepoSelect').value===CORE_REPO){id='jlRepoInfo';label='Consultar núcleo protegido →';detail='Este é o repositório privado do motor. A edição comum permanece bloqueada.';}
   else if(!ghTree){id='jlRepoSelect';label='Escolher e abrir projeto →';detail='Selecione o repositório real e clique em Abrir projeto.';}
   else if(!$id('jlEditGoal').value.trim()){id='jlEditGoal';label='Escrever o que quero →';detail='Descreva a melhoria com suas palavras.';}
   else{id='jlEditPropose';label='Enviar pedido ao Jean Luc →';detail='Jean Luc analisará o conteúdo e preparará a alteração quando o escopo for seguro.';}
@@ -269,7 +270,7 @@ function resumePending(){const p=storageGet(window.sessionStorage,PENDING_KEY,nu
  ghRequest=p.id;ghOperation=p.op;ghStarted=Number.isFinite(p.started)?p.started:Date.now();ghRunId=Number.isSafeInteger(p.run)?p.run:null;ghApplyTarget=uuid(p.source)?p.source:null;ghFlow=['propor','aplicar'].includes(p.op)?editWorkflow:ghWorkflow;
  progress(ghOperation,'Recuperando execução anterior.','Não é necessário enviar uma nova solicitação.','Consultando');void ghCheck();if(!ghTimer)ghTimer=setInterval(ghCheck,10000);
 }
-const SELF_REPO='jean-luc-interface',SELF_PATH='pwa/extensoes.json';
+const SELF_REPO='jean-luc-interface',SELF_PATH='pwa/extensoes.json',CORE_REPO='jean-luc';
 const SELF_ACTIONS=new Set(['competencias','github-projetos','jlProgressCard','jlReviewPanel','jlHistory','projetos','missoes','conexao']);
 function registry(raw){
  if(!raw||Object.keys(raw).sort().join(',')!=='extensoes,schema'||raw.schema!=='jl-extensoes-ui-v1'||!Array.isArray(raw.extensoes)||raw.extensoes.length>20)throw Error('Registro próprio inválido');
@@ -285,6 +286,28 @@ async function renderExtensions(){
   if(!entries.length){out.append(el('p','Nenhuma extensão própria aprovada ainda.'));return;}
   for(const e of entries)out.append(makeExtensionNode(document,e));
  }catch(e){txt('jlExtensions','Extensões indisponíveis; o núcleo permanece protegido.');}
+}
+async function inspectCore(){
+ if(!key||!data||busy||ghBusy||ghRequest||requestId||$id('jlRepoSelect').value!==CORE_REPO)return;
+ ghBusy=true;ghTree=null;clearCandidate();controls();progress('inspecionar','Consultando núcleo privado','Somente identificação, versão e memória. Nenhum arquivo será editado.','Consultando');
+ try{
+  const meta=await api('/repos/'+REPO);
+  if(meta?.full_name!==REPO||meta.private!==true||meta.default_branch!=='main')throw Error('Identidade do núcleo não confirmada.');
+  const ref=await api('/repos/'+REPO+'/git/ref/heads/main');
+  const commit=ref?.object?.sha;if(ref?.ref!=='refs/heads/main'||ref.object.type!=='commit'||! /^[a-f0-9]{40}$/.test(commit||''))throw Error('Revisão do núcleo não confirmada.');
+  await refresh();
+  if(!key||!data||$id('jlRepoSelect').value!==CORE_REPO)return;
+  const box=$id('jlProjectSummary');box.replaceChildren(el('strong','Jean Luc · núcleo privado'),el('p','Motor, memória e habilidades. É o mesmo Jean Luc que você usa nesta interface.'),el('p',estadoResumoAtual()),el('p','Alterações do núcleo exigem uma missão própria supervisionada, com restauração e testes. A edição comum permanece bloqueada.'));
+  const link=el('a','Abrir repositório privado jean-luc ↗');link.href='https://github.com/'+REPO;link.target='_blank';link.rel='noopener noreferrer';box.append(link);box.hidden=false;
+  txt('jlRepoInfo','jean-luc (privado) · main · '+commit.slice(0,12)+' · Somente consulta supervisionada.');
+  $id('jlRepoFile').replaceChildren(repoOption('','Núcleo protegido'));txt('jlRepoFileInfo','Alterações de código do núcleo não são habilitadas pela edição comum.');
+  progress('inspecionar','Núcleo identificado e memória consultada','Somente leitura autenticada; nenhuma alteração.','Finalizado',1,1);
+ }catch(e){$id('jlProjectSummary').hidden=true;txt('jlRepoInfo',e.message);progress('inspecionar',e.message,'Nenhuma alteração.','Bloqueado',1,1);}
+ finally{ghTree=null;ghBusy=false;controls();}
+}
+function fillProjectChoices(s,repos){
+ s.replaceChildren(repoOption('','Selecione...'),repoOption(CORE_REPO,'jean-luc (privado) · Núcleo protegido'),repoOption(SELF_REPO,'jean-luc-interface · Automelhoria supervisionada'));
+ for(const r of repos){if(typeof r.nome!=='string'||! /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(r.nome)||[CORE_REPO,SELF_REPO].includes(r.nome.toLowerCase()))continue;s.append(repoOption(r.nome,r.nome+(r.privado?' (privado)':' (público)')));}
 }
 async function inspectSelf(){
  if(!key||!data||busy||ghBusy||ghRequest)return;
@@ -522,7 +545,7 @@ function ghControls(){
  for(const b of document.querySelectorAll?.('[data-jl-reopen]')||[])b.disabled=!active||!!ghRequest;
  $id('jlRepoList').disabled=!active||!!ghRequest;
  $id('jlOpenLocalProject').disabled=!!ghRequest||ghBusy||busy;
- $id('jlRepoSelect').disabled=!active||!!ghRequest||!ghRepos.length;
+ $id('jlRepoSelect').disabled=!active||!!ghRequest||$id('jlRepoSelect').children.length<=1;
  $id('jlRepoOpen').disabled=!active||!!ghRequest||!$id('jlRepoSelect').value;
  $id('jlRepoFile').disabled=!active||!!ghRequest||!ghTree;
  $id('jlRepoRead').disabled=!active||!!ghRequest||!ghTree||!$id('jlRepoFile').value;
@@ -595,10 +618,8 @@ function ghRender(result,tag){
  }
  if(result.schema!=='jl-github-resultado-v1'||result.solicitacao!==ghRequest||result.operacao!==ghOperation||result.publicado!==false)throw Error('Resposta do núcleo divergente.');
  if(result.operacao==='listar'){
-  ghRepos=Array.isArray(result.repositorios)?result.repositorios:[];window.dispatchEvent(new CustomEvent('jl-catalogo-projetos',{detail:ghRepos}));ghTree=null;clearCandidate();
-  const s=$id('jlRepoSelect');s.replaceChildren(repoOption('','Selecione...'));
-  for(const r of ghRepos){if(typeof r.nome!=='string'||! /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(r.nome))continue;s.append(repoOption(r.nome,r.nome+(r.privado?' (privado)':' (público)')));}
-  s.append(repoOption(SELF_REPO,'Jean Luc · automelhoria supervisionada'));txt('jlRepoState',ghRepos.length+' projetos autorizados + extensão própria');txt('jlRepoInfo','Escolha um repositório e inspecione a versão.');$id('jlRepoFile').replaceChildren(repoOption('','Selecione um projeto'));
+  ghRepos=Array.isArray(result.repositorios)?result.repositorios.filter(r=>typeof r?.nome==='string'&&![CORE_REPO,SELF_REPO].includes(r.nome.toLowerCase())):[];window.dispatchEvent(new CustomEvent('jl-catalogo-projetos',{detail:ghRepos}));ghTree=null;clearCandidate();
+  fillProjectChoices($id('jlRepoSelect'),ghRepos);txt('jlRepoState',ghRepos.length+' projetos autorizados + núcleo e interface próprios');txt('jlRepoInfo','Escolha um repositório e inspecione a versão.');$id('jlRepoFile').replaceChildren(repoOption('','Selecione um projeto'));
  }else if(result.operacao==='inspecionar'){
   ghTree=result;showProjectSummary(result);const s=$id('jlRepoFile');s.replaceChildren(repoOption('','Selecione...'));
   for(const f of result.arquivos||[])s.append(repoOption(f.caminho,f.caminho));
@@ -646,6 +667,7 @@ async function ghCheck(){
 async function ghDispatch(op,fields={}){
  if(!key||!data||busy||ghBusy||ghRequest||requestId)return;
  if(!['listar','inspecionar','ler','criar','propor','aplicar'].includes(op))return;
+ if(String(fields?.repositorio||'').toLowerCase()===CORE_REPO){txt('jlRepoMessage','Núcleo protegido: edição comum não permitida.');return;}
  ghRequest=crypto.randomUUID();ghOperation=op;ghFlow=['propor','aplicar'].includes(op)?editWorkflow:ghWorkflow;ghRunId=null;ghStarted=Date.now();ghApplyTarget=op==='aplicar'?(String(fields.release||'').match(/^jl-estado-cp-\d+-([a-f0-9-]{36})$/)||[])[1]||null:null;ghBusy=true;savePending();controls();
  openGuide('jlProgressCard');txt('jlRepoRun','Solicitação privada sendo enviada.');txt('jlRepoMessage','');progress(op,'Enviando solicitação privada','Aguarde o registro no GitHub. Não envie outra vez.','Enviando');
  if(op==='aplicar')clearCandidate('Aplicação em ramo candidato iniciada.');
@@ -657,7 +679,7 @@ async function ghDispatch(op,fields={}){
 window.addEventListener('jl-local-project-opened',()=>{if(ghRequest||ghBusy)return;resetRevision();ghTree=null;$id('jlRepoSelect').value='';$id('jlProjectSummary').hidden=true;clearCandidate('Projeto local em consulta. Nenhuma missão GitHub ativa.');txt('jlRepoInfo','Projeto do computador aberto apenas para consulta. Para enviar missão, selecione um projeto GitHub.');controls();openGuide('jlLocalSummary');});
 $id('jlRepoList').addEventListener('click',()=>ghDispatch('listar'));
 $id('jlRepoSelect').addEventListener('change',()=>{resetRevision();$id('jlManualFile').checked=false;ghTree=null;$id('jlProjectSummary').hidden=true;$id('jlLocalSummary').hidden=true;clearCandidate();$id('jlRepoFile').replaceChildren(repoOption('','Inspecione o projeto'));txt('jlRepoInfo','');txt('jlRepoFileInfo','');const out=$id('jlFileSuggestion');if(out)out.textContent='';controls();});
-$id('jlRepoOpen').addEventListener('click',()=>{const n=$id('jlRepoSelect').value;if(n===SELF_REPO)return inspectSelf();if(!ghRepos.some(x=>x.nome===n))return;return ghDispatch('inspecionar',{repositorio:n});});
+$id('jlRepoOpen').addEventListener('click',()=>{const n=$id('jlRepoSelect').value;if(n===CORE_REPO)return inspectCore();if(n===SELF_REPO)return inspectSelf();if(!ghRepos.some(x=>x.nome===n))return;return ghDispatch('inspecionar',{repositorio:n});});
 $id('jlRepoFile').addEventListener('change',()=>{clearCandidate();txt('jlRepoFileInfo','Arquivo selecionado; leia e valide a revisão.');controls();});
 $id('jlRepoRead').addEventListener('click',()=>{
  const f=ghTree?.arquivos.find(v=>v.caminho===$id('jlRepoFile').value);if(!f)return;
