@@ -355,8 +355,9 @@ function estadoResumoAtual(){
  if(!key||!data)return a.titulo;
  return a.titulo+(a.experiencia?' · Experiência '+a.experiencia:'')+' · '+a.estado+(reusable?' · '+reusable.competencias.length+' aprendizados disponíveis':'')+(a.ultima?' · Última publicação verificada: CP'+a.ultima.checkpoint:'');
 }
+const LIMITES_MEMORIA_JL=Object.freeze({competencias:120,bytes:96000,base64:140000});
 function learningCatalog(obj){
- if(!obj||obj.schema!=='jl-aprendizado-reutilizavel-v1'||obj.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(obj.checkpoint)||obj.checkpoint<133||!Number.isSafeInteger(obj.execucao)||obj.publicacao_validada!==true||!Array.isArray(obj.rotas)||!['github_arquivo','github_arquivo_grande','github_projeto','local'].every(r=>obj.rotas.includes(r))||!Array.isArray(obj.competencias)||obj.competencias.length<1||obj.competencias.length>30)throw Error('Catálogo de aprendizado incompatível.');
+ if(!obj||obj.schema!=='jl-aprendizado-reutilizavel-v1'||obj.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(obj.checkpoint)||obj.checkpoint<133||!Number.isSafeInteger(obj.execucao)||obj.publicacao_validada!==true||!Array.isArray(obj.rotas)||!['github_arquivo','github_arquivo_grande','github_projeto','local'].every(r=>obj.rotas.includes(r))||!Array.isArray(obj.competencias)||obj.competencias.length<1||obj.competencias.length>LIMITES_MEMORIA_JL.competencias)throw Error('Catálogo de aprendizado incompatível.');
  const ids=new Set();
  for(const c of obj.competencias){
   if(!c||typeof c.id!=='string'||!/^CP[0-9]+-[A-Z0-9_-]+$/.test(c.id)||ids.has(c.id)||(c.execucao!==undefined&&(!Number.isSafeInteger(c.execucao)||c.execucao<1))||!['nome','descricao','evidencia','limite'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=1000))throw Error('Competência divergente.');
@@ -374,9 +375,9 @@ async function refreshLearning(){
  reusable=null;
  try{
   const f=await api(learningPath);
-  if(!f||f.encoding!=='base64'||f.path!=='cloud/pwa/aprendizado.json'||typeof f.content!=='string'||f.content.length>36000||! /^[a-f0-9]{40}$/.test(f.sha||''))throw Error('Catálogo indisponível.');
+  if(!f||f.encoding!=='base64'||f.path!=='cloud/pwa/aprendizado.json'||typeof f.content!=='string'||f.content.length>LIMITES_MEMORIA_JL.base64||! /^[a-f0-9]{40}$/.test(f.sha||''))throw Error('Catálogo indisponível.');
   const raw=Uint8Array.from(atob(f.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
-  if(raw.length>24000||raw.length!==f.size)throw Error('Tamanho do catálogo divergente.');
+  if(raw.length>LIMITES_MEMORIA_JL.bytes||raw.length!==f.size)throw Error('Tamanho do catálogo divergente.');
   const head=new TextEncoder().encode('blob '+raw.length+'\0'),buf=new Uint8Array(head.length+raw.length);buf.set(head);buf.set(raw,head.length);
   if(hexBytes(await crypto.subtle.digest('SHA-1',buf))!==f.sha)throw Error('Hash do catálogo divergente.');
   reusable=learningCatalog(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)));
@@ -385,7 +386,7 @@ async function refreshLearning(){
 }
 function renderLearning(){
  const active=!!key&&!!data&&!!reusable;
- const msg=active?reusable.competencias.length+' aprendizados cumulativos até CP'+reusable.checkpoint+' incorporados às missões. Uso automático quando pertinente; sem chamadas extras ao modelo.':key&&data?'Não foi possível confirmar o catálogo atual. Atualize a memória em Configurações.':'Conecte o núcleo para verificar os aprendizados disponíveis.';
+ const msg=active?reusable.competencias.length+' aprendizados cumulativos até CP'+reusable.checkpoint+' incorporados às missões. Capacidade: até 120 competências, conforme espaço do catálogo. Uso automático quando pertinente; sem chamadas extras ao modelo.':key&&data?'Não foi possível confirmar o catálogo atual. Atualize a memória em Configurações.':'Conecte o núcleo para verificar os aprendizados disponíveis.';
  for(const id of ['jlMissionLearning','jlLocalLearning','jlReusableState'])txt(id,msg);
  const list=$id('jlReusableSkills');list.replaceChildren();
  if(!active)return;
