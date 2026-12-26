@@ -47,12 +47,8 @@ function liveProgress(op,r,jobs){
  progress(op,current?current.name:r.status==='queued'?'Na fila do GitHub':'Executando no GitHub',(total?done+' de '+total+' etapas concluídas · ':'')+'Última consulta: '+new Date().toLocaleTimeString('pt-BR'),r.status==='queued'?'Na fila':'Em andamento',total?done:NaN,total);
 }
 async function jobsFor(r){try{const v=await api('/repos/'+REPO+'/actions/runs/'+r.id+'/jobs?per_page=100');return Array.isArray(v.jobs)?v.jobs:[];}catch{return [];}}
-function central(title,message,{confirm=false,action='Autorizar'}={}){
- const d=$id('jlDecision');if(!d||typeof d.showModal!=='function'){return Promise.resolve(confirm?window.confirm(message):true);}
- if(d.open)return Promise.resolve(false);
- txt('jlDecisionTitle',title);txt('jlDecisionText',message);txt('jlDecisionYes',confirm?action:'Entendi');$id('jlDecisionCancel').hidden=!confirm;d.returnValue='cancel';
- return new Promise(resolve=>{d.addEventListener('close',()=>resolve(d.returnValue==='yes'),{once:true});d.showModal();});
-}
+function central(title,message,options={}){return window.JLDialog.open(title,message,options);}
+
 function finishGithub(r,estado,checkpoint,message){
  const op=ghOperation,id=ghRequest;if(op==='aplicar'&&estado==='Finalizado'&&ghApplyTarget){history=history.map(h=>h.id===ghApplyTarget?{...h,estado:'Aplicado em candidato'}:h);missionHistory=missionHistory.map(h=>h.id===ghApplyTarget?{...h,state:'Aplicado em candidato'}:h);recoverable=recoverable.filter(h=>h.id!==ghApplyTarget);const sel=$id('jlRecoverSelect');sel.replaceChildren(repoOption('','Selecione uma missão para continuar'));for(const h of recoverable)sel.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+(h.goal||h.arquivo).slice(0,120)));renderMissionHistory();}recordHistory(r,op,estado,checkpoint,id);
  progress(op,message,'Execução #'+r.run_number+(Number.isSafeInteger(checkpoint)?' · checkpoint '+checkpoint:'')+' · '+new Date().toLocaleTimeString('pt-BR'),estado,1,1);

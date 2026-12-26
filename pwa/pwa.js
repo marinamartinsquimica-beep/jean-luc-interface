@@ -5,7 +5,7 @@ const appStatus=t=>{document.getElementById('pwaStatus').textContent=t;};
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;appStatus('Instalação disponível neste navegador.')});
 window.addEventListener('appinstalled',()=>{installEvent=null;appStatus('Aplicativo instalado.')});
 $('installPwa').addEventListener('click',async()=>{
- if(installEvent){await installEvent.prompt();const r=await installEvent.userChoice;appStatus(r.outcome==='accepted'?'Instalação solicitada.':'Instalação cancelada.');installEvent=null;return;}
+ if(installEvent){const ev=installEvent;try{const r=await window.JLDialog.install(async()=>{await ev.prompt();return ev.userChoice});if(!r)return;appStatus(r.outcome==='accepted'?'Instalação solicitada.':'Instalação cancelada.');installEvent=null}catch{appStatus('Não foi possível abrir a instalação.')}return;}
  if(location.protocol==='file:'){appStatus('Instalação exige o endereço HTTPS do GitHub Pages.');return;}
  appStatus('No Android/Chrome, abra o menu ⋮ e procure Instalar aplicativo. No iPhone/Safari: Compartilhar → Adicionar à Tela de Início.');
 });
@@ -18,7 +18,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
  let refreshing=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!refreshing){refreshing=true;location.reload()}});
 }else appStatus('Abra a versão hospedada em HTTPS para instalar.');
 
-// 0.12.1 — Mobile-first navigation e localização dos controles PWA.
+// 0.12.2 — Mobile-first navigation e localização dos controles PWA.
 // Não altera conexão privada, autorizações, execução, arquivos ou publicação.
 (()=>{
 const q=id=>document.getElementById(id),mq=window.matchMedia('(max-width:760px)');
@@ -39,4 +39,31 @@ const banner=q('jlMobileUpdateNotice');
 function refreshNotice(){banner.hidden=!(mq.matches&&(registration?.waiting||status.textContent.includes('Nova versão aguardando')))}
 new MutationObserver(refreshNotice).observe(status,{childList:true,subtree:true,characterData:true});
 mq.addEventListener('change',refreshNotice);refreshNotice();
+})();
+
+// JEAN LUC — 0.12.2 | Um padrão de avisos, decisões e permissões nativas.
+// O navegador conserva os próprios avisos de segurança. A ação nativa só é chamada
+// no clique explícito de confirmação, conservando a ativação do usuário.
+window.JLDialog=(()=>{
+ const q=id=>document.getElementById(id);
+ function open(title,message,{confirm=false,action='Autorizar',perform=null}={}){
+  const d=q('jlDecision'),yes=q('jlDecisionYes'),no=q('jlDecisionCancel');
+  if(!d||typeof d.showModal!=='function'||d.open||!yes||!no)return Promise.resolve(false);
+  q('jlDecisionTitle').textContent=title;q('jlDecisionText').textContent=message;
+  yes.textContent=confirm?action:'Entendi';no.hidden=!confirm;d.returnValue='cancel';
+  return new Promise((resolve,reject)=>{
+   const cleanup=()=>{d.removeEventListener('close',closed);yes.removeEventListener('click',nativeClick)};
+   function closed(){cleanup();resolve(d.returnValue==='yes')}
+   function nativeClick(e){e.preventDefault();cleanup();d.close('yes');try{Promise.resolve(perform()).then(resolve,reject)}catch(err){reject(err)}}
+   d.addEventListener('close',closed,{once:true});
+   if(perform)yes.addEventListener('click',nativeClick,{once:true});
+   try{d.showModal()}catch{cleanup();resolve(false)}
+  })
+ }
+ return Object.freeze({
+  open,
+  notice:(title,message)=>open(title,message),
+  folder:()=>open('Abrir uma pasta do computador','Na próxima janela, escolha somente a pasta do projeto. O navegador poderá pedir permissão para ler e copiar os arquivos selecionados. Jean Luc não enviará nem alterará arquivos nesta etapa.',{confirm:true,action:'Escolher pasta',perform:()=>window.showDirectoryPicker({mode:'read'})}),
+  install:perform=>open('Instalar Jean Luc','O navegador abrirá sua confirmação de instalação. Você decide se deseja adicionar o aplicativo ao dispositivo.',{confirm:true,action:'Continuar para instalação',perform})
+ })
 })();
