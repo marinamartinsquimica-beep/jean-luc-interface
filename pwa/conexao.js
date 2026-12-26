@@ -318,7 +318,7 @@ function controls(){const connected=!!key&&!!data;
  if(connected&&(requestId||ghRequest)){$id('jlRunStatus').disabled=true;$id('jlRunSkill').disabled=true;}
  if(typeof ghControls==='function')ghControls();if(typeof nextGuide==='function')nextGuide();
 }
-function disconnect(){resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
+function disconnect(){resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
  $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlPrivateRun','Nenhuma execução solicitada.');controls();}
 async function api(path,opt={}){
  if(!key||Date.now()-last>15*60*1000){disconnect();throw Error('Sessão encerrada. Conecte novamente.');}
@@ -337,7 +337,8 @@ window.JLLocalBridge=Object.freeze({
 });
 const pubWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-publicacao-local.yml';
 window.JLLocalPublishBridge=Object.freeze({
- list:()=>typeof ghRepos!=='undefined'?ghRepos.map(r=>({nome:r.nome})):[],
+ ready:()=>!!key&&!!data&&!requestId&&!ghRequest&&!busy&&!ghBusy,
+ list:()=>typeof ghRepos!=='undefined'?ghRepos.map(r=>({nome:r.nome,privado:r.privado})):[],
  github:async input=>{if(!key||!data||!uuid(input?.solicitacao)||requestId||ghRequest||busy||ghBusy||!['criar','listar'].includes(input.operacao))throw Error('Conecte a sessão e aguarde as outras operações.');return api('/repos/'+REPO+'/actions/workflows/jean-luc-github.yml/dispatches',{method:'POST',body:{ref:'main',inputs:input}})},
  dispatch:async input=>{if(!key||!data||!uuid(input?.solicitacao)||requestId||ghRequest||busy||ghBusy||!['preparar','publicar'].includes(input.operacao))throw Error('Conecte a sessão e aguarde as outras operações.');return api(pubWorkflow+'/dispatches',{method:'POST',body:{ref:'main',inputs:input}})},
  status:async (id,op)=>{if(!uuid(id))throw Error('Identificador inválido.');const gh=op==='criar'||op==='listar',prefix=gh?'jl-github-':'jl-publicacao-local-',wf=gh?'/repos/'+REPO+'/actions/workflows/jean-luc-github.yml':pubWorkflow,title=gh?'Jean Luc GitHub ':'Jean Luc Publicação Local ';try{const r=await api('/repos/'+REPO+'/releases/tags/'+prefix+id);if(r.tag_name!==prefix+id||typeof r.body!=='string'||r.body.length>64000)throw Error('Resultado divergente.');return {result:JSON.parse(r.body)}}catch(e){if(!String(e.message).includes('404'))throw e}
@@ -511,7 +512,7 @@ function ghRender(result,tag){
  }
  if(result.schema!=='jl-github-resultado-v1'||result.solicitacao!==ghRequest||result.operacao!==ghOperation||result.publicado!==false)throw Error('Resposta do núcleo divergente.');
  if(result.operacao==='listar'){
-  ghRepos=Array.isArray(result.repositorios)?result.repositorios:[];ghTree=null;clearCandidate();
+  ghRepos=Array.isArray(result.repositorios)?result.repositorios:[];window.dispatchEvent(new CustomEvent('jl-catalogo-projetos',{detail:ghRepos}));ghTree=null;clearCandidate();
   const s=$id('jlRepoSelect');s.replaceChildren(repoOption('','Selecione...'));
   for(const r of ghRepos){if(typeof r.nome!=='string'||! /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(r.nome))continue;s.append(repoOption(r.nome,r.nome+(r.privado?' (privado)':' (público)')));}
   s.append(repoOption(SELF_REPO,'Jean Luc · automelhoria supervisionada'));txt('jlRepoState',ghRepos.length+' projetos autorizados + extensão própria');txt('jlRepoInfo','Escolha um repositório e inspecione a versão.');$id('jlRepoFile').replaceChildren(repoOption('','Selecione um projeto'));
