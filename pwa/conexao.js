@@ -139,6 +139,7 @@ function openGuide(id){
  if(['projetos','missoes'].includes(id)){const p=$id('jlLocalTools');if(p)p.open=true;}else if(ADVANCED_TARGETS.has(id)){const p=$id('jlAdvanced');if(p)p.open=true;}
  if(id==='jlHistory'||id==='jlAdvanced')t.open=true;
  showPage(t);
+ window.dispatchEvent(new CustomEvent('jl:guide-target',{detail:{id}}));
  t.scrollIntoView?.({behavior:'smooth',block:'start'});
 }
 function nextGuide(){
@@ -362,15 +363,44 @@ async function refresh(){
  try{const releases=await api('/repos/'+REPO+'/releases?per_page=100');for(const x of releases){try{const v=JSON.parse(x.body);if(v.schema==='jl-github-edicao-v1'&&Number.isSafeInteger(v.checkpoint)&&v.checkpoint>=data.checkpoint&&x.tag_name==='jl-estado-cp-'+v.checkpoint+'-'+v.solicitacao&&/^[a-f0-9]{64}$/.test(v.checkpoint_sha256||'')&&(!latestPrivate||v.checkpoint>latestPrivate.checkpoint))latestPrivate={checkpoint:v.checkpoint,estado:v.estado==='aguardando_revisao'?'aguardando revisão':v.estado,repositorio:v.repositorio};}catch{}}}catch{}
  render();
 }
-async function connect(){
- const f=$id('jlPrivateToken'),v=f.value.trim();f.value='';
- if(!/^github_pat_[A-Za-z0-9_]{40,250}$/.test(v)){txt('jlPrivateMessage','Use um token fine-grained do GitHub, não o token clássico.');return;}
- key=v;last=Date.now();busy=true;controls();
- try{const repo=await api('/repos/'+REPO);if(repo.full_name.toLowerCase()!==REPO||repo.private!==true)throw Error('Repositório privado divergente.');
- await refresh();txt('jlPrivateMessage','Conexão autenticada. A chave não será gravada no navegador.');
- }catch(e){disconnect();txt('jlPrivateMessage',e.message||'Conexão indisponível.');}
- finally{busy=false;controls();if(key&&data){renderHistory();resumePending();}}
+// Credencial somente no gerenciador de senhas do navegador, por opção expressa.
+// Não usar localStorage/sessionStorage/IndexedDB/cache para o token.
+// Exigir mediação do usuário em toda recuperação e restringir ao endereço oficial.
+const JL_CREDENTIAL_ID='marina-jean-luc-chave-restrita';
+const JL_TOKEN_PATTERN=/^github_pat_[A-Za-z0-9_]{40,250}$/;
+function jlCredentialAvailable(){
+ return window.isSecureContext===true&&location.origin==='https://marinamartinsquimica-beep.github.io'&&location.pathname.startsWith('/jean-luc-interface/')&&typeof window.PasswordCredential==='function'&&typeof navigator.credentials?.get==='function'&&typeof navigator.credentials?.store==='function';
 }
+function jlCredentialUi(){
+ const yes=jlCredentialAvailable();$id('jlRememberWrap').hidden=!yes;
+ txt('jlCredentialHint',yes?'Se já salvou, deixe a chave vazia e toque em Conectar. O navegador pode solicitar confirmação. Para remover a chave salva, use o gerenciador de senhas do navegador.':'Este navegador não oferece recuperação da chave pelo aplicativo. Use seu gerenciador de senhas para preencher a chave. O JL não salva tokens no armazenamento.');
+}
+async function connect(){
+ if(busy||key&&data)return;
+ const f=$id('jlPrivateToken'),saveBox=$id('jlRememberCredential');
+ let v=f.value.trim(),remember=!!v&&saveBox.checked&&jlCredentialAvailable();f.value='';saveBox.checked=false;
+ busy=true;controls();
+ try{
+  if(!v){
+   if(!jlCredentialAvailable()){txt('jlPrivateMessage','Preencha a chave restrita ou cole do gerenciador de senhas.');return;}
+   let c;
+   try{c=await navigator.credentials.get({password:true,mediation:'required'});}catch{txt('jlPrivateMessage','Não foi possível abrir a chave salva. Informe a chave manualmente ou use o gerenciador de senhas.');return;}
+   if(!c){txt('jlPrivateMessage','Nenhuma chave selecionada. Informe a sua chave restrita se ainda não a salvou.');return;}
+   if(c.type!=='password'||c.id!==JL_CREDENTIAL_ID||typeof c.password!=='string'){txt('jlPrivateMessage','Selecione somente a credencial Jean Luc. Nenhuma tentativa de conexão foi realizada.');return;}
+   v=c.password;remember=false;c=null;
+  }
+  if(!JL_TOKEN_PATTERN.test(v)){txt('jlPrivateMessage','Use um token fine-grained do GitHub, não o token clássico.');return;}
+  key=v;last=Date.now();
+  const repo=await api('/repos/'+REPO);if(repo.full_name.toLowerCase()!==REPO||repo.private!==true)throw Error('Repositório privado divergente.');
+  await refresh();txt('jlPrivateMessage','Conexão autenticada. A chave permanece apenas nesta sessão do Jean Luc.');
+  if(remember&&jlCredentialAvailable()&&key===v&&data){
+   try{await navigator.credentials.store(new window.PasswordCredential({id:JL_CREDENTIAL_ID,password:v,name:'Jean Luc — chave restrita'}));txt('jlPrivateMessage','Conexão autenticada. Solicitação de salvamento enviada ao gerenciador de senhas. Confirme no navegador se ele perguntar.');}
+   catch{txt('jlPrivateMessage','Conexão autenticada. O navegador não confirmou o salvamento; use seu gerenciador de senhas.');}
+  }
+ }catch(e){disconnect();txt('jlPrivateMessage',e.message||'Conexão indisponível.');}
+ finally{v='';busy=false;controls();if(key&&data){renderHistory();resumePending();}}
+}
+jlCredentialUi();
 async function check(){
  if(!key||!requestId||busy)return;
  busy=true;controls();
