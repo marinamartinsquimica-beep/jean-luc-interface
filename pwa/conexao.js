@@ -331,6 +331,22 @@ async function api(path,opt={}){
  if(!r.ok){if(r.status===401){disconnect();throw Error('Sessão inválida ou expirada.');}throw Error('GitHub respondeu '+r.status+'. Confira a autorização restrita.');}
  return r.status===204?null:r.json();
 }
+// Interface restrita de missões locais; token permanece dentro desta sessão.
+const localWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-local.yml';
+window.JLLocalBridge=Object.freeze({
+ dispatch:async req=>{if(!uuid(req?.id)||req.schema!=='jl-missao-local-v1'||requestId||ghRequest||busy||ghBusy||!key||!data)throw Error('Conecte a sessão privada e aguarde outras missões.');if(new TextEncoder().encode(JSON.stringify(req)).length>48000)throw Error('Missão acima do limite.');return api(localWorkflow+'/dispatches',{method:'POST',body:{ref:'main',inputs:{solicitacao:req.id,payload:JSON.stringify(req),confirmar:'LOCAL_ATE_DUAS_CHAMADAS'}}})},
+ status:async id=>{if(!uuid(id))throw Error('Solicitação inválida.');try{const release=await api('/repos/'+REPO+'/releases/tags/jl-local-'+id);if(release.tag_name!==('jl-local-'+id)||typeof release.body!=='string'||release.body.length>65000)throw Error('Resultado privado divergente.');const result=JSON.parse(release.body);if(result.id!==id||result.schema!=='jl-candidato-local-v1')throw Error('Resultado privado divergente.');return {result};}catch(e){if(!String(e.message).includes('404'))throw e;}
+ const runs=await api(localWorkflow+'/runs?event=workflow_dispatch&per_page=20');const matches=(runs.workflow_runs||[]).filter(r=>r.display_title==='Jean Luc Local '+id&&r.head_branch==='main');if(matches.length>1)throw Error('Execução ambígua.');let r=matches[0];if(r?.status==='completed'&&r.conclusion!=='success')return {result:{estado:'bloqueada',motivo:'Execução falhou no GitHub; nenhum arquivo foi salvo.'}};return {status:r?.status||'aguardando registro'};}
+});
+const pubWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-publicacao-local.yml';
+window.JLLocalPublishBridge=Object.freeze({
+ list:()=>typeof ghRepos!=='undefined'?ghRepos.map(r=>({nome:r.nome})):[],
+ github:async input=>{if(!key||!data||!uuid(input?.solicitacao)||requestId||ghRequest||busy||ghBusy||!['criar','listar'].includes(input.operacao))throw Error('Conecte a sessão e aguarde as outras operações.');return api('/repos/'+REPO+'/actions/workflows/jean-luc-github.yml/dispatches',{method:'POST',body:{ref:'main',inputs:input}})},
+ dispatch:async input=>{if(!key||!data||!uuid(input?.solicitacao)||requestId||ghRequest||busy||ghBusy||!['preparar','publicar'].includes(input.operacao))throw Error('Conecte a sessão e aguarde as outras operações.');return api(pubWorkflow+'/dispatches',{method:'POST',body:{ref:'main',inputs:input}})},
+ status:async (id,op)=>{if(!uuid(id))throw Error('Identificador inválido.');const gh=op==='criar'||op==='listar',prefix=gh?'jl-github-':'jl-publicacao-local-',wf=gh?'/repos/'+REPO+'/actions/workflows/jean-luc-github.yml':pubWorkflow,title=gh?'Jean Luc GitHub ':'Jean Luc Publicação Local ';try{const r=await api('/repos/'+REPO+'/releases/tags/'+prefix+id);if(r.tag_name!==prefix+id||typeof r.body!=='string'||r.body.length>64000)throw Error('Resultado divergente.');return {result:JSON.parse(r.body)}}catch(e){if(!String(e.message).includes('404'))throw e}
+ const runs=await api(wf+'/runs?event=workflow_dispatch&per_page=20');const a=(runs.workflow_runs||[]).filter(r=>r.display_title===title+id&&r.head_branch==='main');if(a.length>1)throw Error('Execução ambígua.');const r=a[0];if(r?.status==='completed'&&r.conclusion!=='success')return {result:{estado:'bloqueada'}};return {status:r?.status||'aguardando registro'};
+ }
+});
 function endpointData(raw){if(!raw||raw.schema!=='jl-pwa-status-v1'||raw.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(raw.checkpoint)||!Array.isArray(raw.competencias)||!Array.isArray(raw.operacoes)||!raw.operacoes.every(x=>ops.has(x))||raw.publicacao_automatica!==false)throw Error('Resposta do núcleo incompatível.');return raw;}
 function render(){
  const b=$id('jlPrivateInfo');b.replaceChildren(el('strong','Habilidades reutilizáveis aprovadas: '+data.licoes_reutilizaveis),el('p','Experiências registradas na base de aprendizado: '+data.experiencias),el('p','Referência da base: CP'+data.checkpoint+(latestPrivate?' · Último checkpoint consultado: CP'+latestPrivate.checkpoint:'')));if(latestPrivate)b.append(el('p','Última missão consultada: '+latestPrivate.repositorio+' · '+latestPrivate.estado));
