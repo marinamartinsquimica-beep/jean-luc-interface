@@ -29,13 +29,88 @@ function tipo(text){
  const ordem=/^(?:(?:por favor|agora)\s*[,;]?\s*)?(?:corrij[ae]|ajuste|crie|adicione|retire|remova|inclua|implemente|melhore|automatize|elimine|altere|conserte|prepar[ea]|desenvolv[ae])\b/;
  if(desiderio.test(s)||problema.test(s)||ordem.test(s))return'pedido';
  const obrigacao=/\b(?:deve(?:m|ra|rao|ria|riam)?|tem\s+que|t[eê]m\s+que|precisa(?:m|ra|rao)?\s+(?:de|ser|ter|fazer|guardar|manter|usar|validar|comparar|conservar)|e\s+obrigatorio|e\s+necessario)\b/;
- const restricao=/\b(?:somente|apenas|exclusivamente|nao\s+(?:pode|deve|permita|altere|mude|envie|apague|duplicar|excluir)|sem\s+(?:alterar|mudar|apagar|excluir|duplicar|enviar)|(?:sempre|nunca)\b|(?:preserve|mantenha|conserve|respeite|garanta)\b)/;
+ const restricao=/\b(?:somente|apenas|exclusivamente|nao\s+(?:pode|deve|permita|altere|mude|envie|apague|duplicar|excluir|exclua|duplique|remova|retire|elimine|modifique|refatore|publique)|sem\s+(?:alterar|mudar|apagar|excluir|duplicar|enviar)|(?:sempre|nunca)\b|(?:preserve|mantenha|conserve|respeite|garanta)\b)/;
  const condicao=/\b(?:quando|caso|se)\b[^.!?]{4,}\b(?:entao|deve|tem que|precisa|informe|avise|mostre|exiba|bloqueie|informa|avisa|adicione|salve|guarde|adiciono|faca|faz|verifique|permita)\b/;
  const modo=/\b(?:cruzamento|comparacao|agrupamento|calculo|soma|identificacao|consolidacao|cruza|compara|agrupa|calcula|soma|consolida)\b[^.!?]{0,100}\b(?:por|com base em|a partir de|pela|pelo)\b/;
  const estrutura=/\b(?:dados|campos|codigos|identificadores|valores)\b[^.!?]{0,140}\b(?:fixos|variaveis|mudam|nao mudam|permanecem)\b/;
  if(obrigacao.test(s)||restricao.test(s)||condicao.test(s)||modo.test(s)||estrutura.test(s))return'regra';
  return'contexto';
 }
+function limparFrase(s){return String(s).trim().replace(/^(?:por[eé]m|contudo|entretanto|na verdade|pois bem|mas)\s*[,;]?\s*/i,'').replace(/[,;.!?\s]+$/,'').trim();}
+function frase(s){s=limparFrase(s);return s?s[0].toLocaleUpperCase('pt-BR')+s.slice(1)+'.':'';}
+function sintetizar(trechos){
+ const usados=new Set(),acoes=[],evidencias=[];
+ const add=(text,indices)=>{text=frase(text);if(!text)return;acoes.push(text);evidencias.push({objetivo:text,trechos:indices.map(i=>trechos[i].texto)});indices.forEach(i=>{if(trechos[i].tipo!=='regra')usados.add(i)});};
+ const termos=t=>normal(t).match(/[a-z0-9]+/g)||[];
+ // Resolve uma referência demonstrativa a uma operação somente quando o
+ // próprio pedido declara essa operação de maneira inequívoca em outra oração.
+ for(let i=0;i<trechos.length;i++){
+  const t=trechos[i];if(t.tipo!=='pedido')continue;
+  const auto=/\b(?:eu\s+)?(?:quero|gostaria|preciso)\s+que\s+(?:ele|ela|o sistema)\s+(?:fa[cç]a|realize|execute)\s+(?:isso\s+)?(?:sozinh[oa]|automaticamente|sem interven[cç][aã]o)\b/i;
+  if(!auto.test(t.texto))continue;
+  const sintomas=trechos.slice(0,i).map((x,j)=>({j,m:x.texto.match(/\bn[aã]o\s+(?:faz|realiza|executa)\s+(?:essa|esse|esta|este|a|o)\s+["“']([^"”']{2,75})["”']/i)})).filter(x=>x.m);
+  if(sintomas.length!==1)continue;
+  const {j,m}=sintomas[0],termo=m[1],token=normal(termo);
+  const fontes=trechos.map((x,k)=>({k,texto:x.texto})).filter(x=>x.k!==j&&normal(x.texto).includes(token)&&/\b(?:deve(?:m)?|tem que|precisa)\s+(?:fazer|realizar|executar)\b/i.test(x.texto));
+  if(fontes.length!==1)continue;
+  const texto=fontes[0].texto,lower=normal(texto),inicial=lower.indexOf(token);
+  if(inicial<0)continue;
+  // Usar a finalidade conforme escrita, sem inventar um referente.
+  const quoted=texto.slice(inicial+termo.length).replace(/^["”']\s*/,'').trim();
+  let fim=quoted.match(/^para\s+[^,;]+/i)?.[0]||'';
+  fim=fim.replace(/\s+que\s+(?:vem|est[aá]|[eé])\s+da?\s+forma\s+correta\s*$/i,'');
+  add('Automatizar '+(/\b(?:essa|esta|a)\s+["“']/i.test(m[0])?'a ':'o ')+termo+(fim?' '+fim:''),[j,i,fontes[0].k]);
+ }
+ // De um diagnóstico de incompletude explícito, recuperar o nome da coleção
+ // nas regras do próprio texto. Não gerar um nome ou uma medida ausente.
+ for(let i=0;i<trechos.length;i++){
+  const t=trechos[i];if(t.tipo!=='pedido'||usados.has(i))continue;
+  const s=normal(t.texto);
+  const hit=s.match(/\b(lista|cadastro|catalogo|tabela|inventario|base|memoria)\b[^.!?]{0,60}\b(?:des?atualizad[oa]\w*|destualizad[oa]\w*|incomplet[oa]\w*)\b/);
+  if(!hit)continue;
+  const noun=hit[1],refs=[];
+  for(const [k,x] of trechos.entries()){
+   if(x.tipo!=='regra')continue;
+   const re=new RegExp('\\b'+noun+'(?:\\s+interna?|\\s+local|\\s+atual|\\s+existente)?\\s+(?:de|do|da|dos|das)\\s+[^,;.!?]{2,100}','i');
+   const found=x.texto.match(re);if(!found)continue;
+   const desc=found[0].split(/\s+(?:que|quando|e\s+(?:ele|ela|eu|o sistema|deve|tem))\b/i)[0].trim();
+   refs.push({k,desc});
+  }
+  const unique=[...new Map(refs.map(x=>[normal(x.desc.replace(/\binterna?\b|\blocal\b/g,'').replace(/[+]/g,' e ').replace(/\s+/g,' ').trim()),x])).values()];
+  const ref=unique.length===1?unique[0]:null;
+  // Só remover o diagnóstico se o restante for a mesma deficiência,
+  // não uma segunda tarefa ou restrição independente.
+  const restante=s.slice(hit.index+hit[0].length);
+  if(restante.trim()&&!/^\s*[,;]?\s*(?:ele|ela)?\s*(?:nao\s+(?:fez|gerou|criou|completou)\s+(?:a|o)\s+\w+\s+complet[oa]\w*\s*)?[.,;\s]*$/.test(restante))continue;
+  const genero=['lista','tabela','base','memoria'].includes(noun)?'a ':'o ';
+  const desc=ref?.desc||t.texto.match(new RegExp('\\b'+noun+'\\b','i'))?.[0]||noun;
+  const completar=/incomplet|nao\s+(?:fez|gerou|criou|completou)[^.!?]{0,100}complet/.test(s);
+  add((completar?'Atualizar e completar ':'Atualizar ')+genero+desc,[i,...(ref?[ref.k]:[])]);
+ }
+ // Pedidos diretos com infinitivo: retirada de prefácio, sem trocar o verbo.
+ for(let i=0;i<trechos.length;i++){
+  const t=trechos[i];if(t.tipo!=='pedido'||usados.has(i))continue;
+  const m=limparFrase(t.texto).match(/^(?:eu\s+)?(?:quero|gostaria de|preciso|pretendo)\s+(\p{L}+(?:ar|er|ir)\b[\s\S]*)$/iu);
+  if(m&&!/^(?:pedir|saber|entender)\b/i.test(m[1]))add(m[1],[i]);
+ }
+ if(!acoes.length)return null;
+ // Não apagar um fato, um segundo pedido ou uma condição não resolvida.
+ // Apenas prefácios conversacionais sem conteúdo de negócio deixam o objetivo.
+ const contexto=[];
+ for(const [i,t] of trechos.entries()){
+  if(t.tipo==='regra'||usados.has(i))continue;
+  const x=normal(t.texto);
+  if(/^(?:[a-z\s]{0,25},\s*)?(?:eu\s+)?preciso pedir um (?:ajuste|pedido)\s+para\s+(?:o|a)\s+\w+\s*[,;.!?]?$/.test(x)||/^(?:mas\s+)?nao sei se (?:ele|ela|o sistema)\s+e capaz\s*[,;.!?]?$/.test(x))continue;
+  contexto.push(t.texto);
+ }
+ // Restrições de aviso podem também deixar a finalidade explícita; continuam
+ // no campo de regras, sem acrescentar nenhuma autorização ou exceção.
+ const avisos=trechos.filter(t=>t.tipo==='regra').map(t=>limparFrase(t.texto).match(/^(somente|apenas)\s+me\s+(avise|informe|notifique)\s+(quando|se)\s+(.+)$/i)).filter(Boolean);
+ for(const a of avisos){const verbs={avise:'Avisar',informe:'Informar',notifique:'Notificar'};const v=verbs[normal(a[2])];if(v)acoes.push(frase(v+' '+normal(a[1])+' '+a[3]+' '+a[4]));}
+ const objetivo=acoes.join(' ')+(contexto.length?'\nContexto a preservar: '+contexto.join(' '):'');
+ return {objetivo,evidencias,contexto,modo:'sintese_assistida'};
+}
+
 function analisar(raw){
  const original=String(raw||'').trim(),trechos=segmentos(original).map(texto=>({texto,tipo:tipo(texto)}));
  // Se não houver uma ação inequívoca, preserve o texto integral como pedido;
@@ -44,7 +119,7 @@ function analisar(raw){
  const objetivo=trechos.filter(t=>t.tipo!=='regra').map(t=>t.texto).join(' ');
  const temPedido=trechos.some(t=>t.tipo==='pedido');
  if(!objetivo||!temPedido)return {original,objetivo:original,regras:[],trechos,incerto:true};
- return {original,objetivo,regras,trechos,incerto:!regras.length};
+ const sintese=sintetizar(trechos); return {original,objetivo:sintese?.objetivo||objetivo,regras,trechos,incerto:!regras.length,sintese:sintese||null};
 }
 const states={};
 const ids={github:{raw:'jlEditRaw',goal:'jlEditGoal',rules:'jlEditCriteria',button:'jlOrganizeGithub',status:'jlOrganizeGithubStatus',undo:'jlUndoGithub'},local:{raw:'jlLocalRaw',goal:'jlLocalGoal',rules:'jlLocalCriteria',button:'jlOrganizeLocal',status:'jlOrganizeLocalStatus',undo:'jlUndoLocal'}};
@@ -65,7 +140,7 @@ function bind(scope){
   rules.value=result.regras.join('\n');
   state.organized=raw.value;state.lastGoal=goal.value;state.lastRules=rules.value;
   goal.dispatchEvent(new Event('input',{bubbles:true}));rules.dispatchEvent(new Event('input',{bubbles:true}));
-  status.textContent=result.incerto?'Texto preservado no pedido. Não identifiquei regras independentes com segurança; você pode incluí-las abaixo.':result.regras.length+' regra(s) sugerida(s). Confira os dois campos e edite se necessário. Nenhuma execução iniciada.';
+  status.textContent=result.incerto?'Texto preservado no pedido. Não identifiquei regras independentes com segurança; você pode incluí-las abaixo.':(result.sintese?'Objetivo sintetizado a partir do seu texto; ':'')+result.regras.length+' regra(s) sugerida(s). Confira os dois campos e edite se necessário. Nenhuma execução iniciada.';
  });
  undo?.addEventListener('click',()=>{
   if(!state.previous||raw.disabled||goal.disabled||rules.disabled)return;
@@ -107,7 +182,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='624bd4bb139604cf98735795b1731790bfdc7d7f6c5eef6a18829c0fe140e27e';
+const operationalSha256='4852f404d27e791395175289f5e759f4467fb31ed9867819e1e83b7d5cdae97a';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
