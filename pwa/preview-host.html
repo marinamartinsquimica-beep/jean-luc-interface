@@ -30,7 +30,7 @@
    return;
   }
   if(!opened||!hasFiles||event.source!==child?.contentWindow||event.origin!=='null'||d.nonce!==nonce)return;
-  if(d.type==='jl-local-files-ready')send({type:d.type,nonce});
+  if(d.type==='jl-local-files-ready'||d.type==='jl-local-files-reset')send({type:d.type,nonce});
   else if(d.type==='jl-local-files-result'&&Number.isSafeInteger(d.seq)&&Number.isSafeInteger(d.count)&&typeof d.ok==='boolean')send({type:d.type,nonce,seq:d.seq,count:d.count,ok:d.ok});
  });
  send({type:'jl-preview-host-ready',version:'1'});
