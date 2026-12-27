@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; connect-src 'none'; frame-src about: data: blob:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jean Luc · ambiente isolado</title>
+<style>html,body{height:100%;margin:0}body{font:14px system-ui;color:#173b56}#waiting{padding:18px}iframe{border:0;display:block;width:100%;height:100%}</style></head>
+<body><div id="waiting" role="status">Preparando sistema temporário…</div>
+<script>
+'use strict';
+// No project content is hosted here. This static shell receives only verified HTML
+// and explicitly selected local files, with a fresh opaque sandbox per opening.
+(()=>{
+ const parentOrigin=new URL(location.href).origin;
+ if(window.parent===window)return;
+ let opened=false,nonce=null,child=null,hasFiles=false;
+ const send=(d)=>parent.postMessage(d,parentOrigin);
+ const allowedNonce=x=>typeof x==='string'&&x.length<=80&&x.length>=16;
+ window.addEventListener('message',event=>{
+  const d=event.data;
+  if(!d||typeof d!=='object')return;
+  if(event.source===parent&&event.origin===parentOrigin){
+   if(d.type==='jl-preview-host-open'&&!opened&&allowedNonce(d.nonce)&&typeof d.html==='string'&&d.html.length>0&&d.html.length<=4*1024*1024&&typeof d.hasFiles==='boolean'){
+    opened=true;nonce=d.nonce;hasFiles=d.hasFiles;
+    child=document.createElement('iframe');child.title='Projeto candidato isolado';child.setAttribute('sandbox','allow-scripts allow-downloads');child.setAttribute('referrerpolicy','no-referrer');
+    if(!hasFiles)child.addEventListener('load',()=>send({type:'jl-preview-host-loaded',nonce}),{once:true});
+    child.srcdoc=d.html;document.body.replaceChildren(child);
+   }else if(opened&&hasFiles&&d.type==='jl-local-files-set'&&d.nonce===nonce&&Number.isSafeInteger(d.seq)&&Array.isArray(d.entries)){
+    child.contentWindow.postMessage(d,'*');
+   }
+   return;
+  }
+  if(!opened||!hasFiles||event.source!==child?.contentWindow||event.origin!=='null'||d.nonce!==nonce)return;
+  if(d.type==='jl-local-files-ready')send({type:d.type,nonce});
+  else if(d.type==='jl-local-files-result'&&Number.isSafeInteger(d.seq)&&Number.isSafeInteger(d.count)&&typeof d.ok==='boolean')send({type:d.type,nonce,seq:d.seq,count:d.count,ok:d.ok});
+ });
+ send({type:'jl-preview-host-ready',version:'1'});
+})();
+</script></body></html>
