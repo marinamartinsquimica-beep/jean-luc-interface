@@ -1,0 +1,16 @@
+// Criadora: MARINA MARTINS COSTA — 2026 | Jean Luc
+(function(root){'use strict';
+const KEY='jl-regras-permanentes-v1';
+const FIXAS=Object.freeze(["Preservar as funcionalidades, dados e aparência já aprovados; não alterar o que está funcionando sem necessidade.", "Criar ponto de restauração verificado e candidato isolado antes de qualquer alteração.", "Gerar versão temporária funcional para teste e validar os casos novos e as regressões antes de aprovar.", "Atualizar a versão e, em sistemas web/PWA, manter ou incluir o botão Atualizar agora com teste da atualização.", "Preparar publicação sem executá-la; exigir autorização expressa da versão e verificar o resultado somente após publicar."]);
+const secreto=/-----BEGIN [A-Z ]*PRIVATE KEY-----|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:api.?key|password|senha|token|secret|chave.?privada)\s*[:=]\s*['"]?[A-Za-z0-9_./+=-]{16,}|Bearer\s+[A-Za-z0-9_.-]{20,}/i;
+function validar(a){if(!Array.isArray(a)||a.length>10||a.some(x=>typeof x!=='string'||!x.trim()||x.length>250||/[\r\n\0]/.test(x)||secreto.test(x))||a.join('\n').length>1000)throw Error('Até 10 regras, 250 caracteres por regra e 1.000 no total; não inclua credenciais.');return [...new Set(a.map(x=>x.trim()))].filter(x=>!FIXAS.includes(x));}
+function carregar(){const raw=root.localStorage.getItem(KEY);return raw===null?[]:validar(JSON.parse(raw));}
+function salvar(a){const v=validar(a);const raw=JSON.stringify(v),antes=root.localStorage.getItem(KEY);try{root.localStorage.setItem(KEY,raw);if(root.localStorage.getItem(KEY)!==raw)throw Error('Gravação não confirmada.');return v}catch(e){try{if(antes===null)root.localStorage.removeItem(KEY);else root.localStorage.setItem(KEY,antes)}catch{}throw Error('Não foi possível salvar. Preserve sua lista anterior.');}}
+function merge(specific,goal='',local=false){if(!Array.isArray(specific))throw Error('Regras do projeto inválidas.');const items=[...new Set([...(specific.length?specific:[goal?'Confirmar o pedido: '+goal:'Confirmar o comportamento solicitado.']),...FIXAS,...carregar()].map(x=>x.trim()).filter(Boolean))];if(items.length>20||items.join('\n').length>2000||items.some(x=>x.length>(local?300:1000)||secreto.test(x)))throw Error('Regras combinadas acima do limite. Resuma apenas regras específicas ou adicionais, sem remover as obrigatórias.');return items;}
+root.JLPermanentRules=Object.freeze({KEY,FIXAS,validar,carregar,salvar,merge});
+const $=id=>document.getElementById(id);const list=$('jlPermanentProtected'),box=$('jlPermanentCustom'),msg=$('jlPermanentStatus');if(!list||!box||!msg)return;
+for(const rule of FIXAS){const li=document.createElement('li');li.textContent=rule;list.append(li);}
+function render(){try{const v=carregar();box.value=v.join('\n');msg.textContent=v.length+' regra(s) adicional(is) salva(s) neste dispositivo. As cinco protegidas sempre se aplicam.';}catch(e){msg.textContent='Não foi possível ler regras locais. '+e.message;}}
+$('jlPermanentSave').addEventListener('click',()=>{try{salvar(box.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean));render();msg.textContent+=' Próximas missões usarão estas regras.';}catch(e){msg.textContent=e.message;}});
+$('jlPermanentReload').addEventListener('click',render);render();
+})(window);
