@@ -24,7 +24,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='d97f4d9bfd709425bd34c0c06e00d1e83ceeac85eede6e940e29bb6a8c895dbe';
+const operationalSha256='93b333df52af4a231b2b6d389539f79917e18f1c59906b2e181aa31928dc729e';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -250,18 +250,36 @@ function downloadPreviewHTML(html,checkpoint){
  const u=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));const a=el('a','');
  a.href=u;a.download='TESTE_JEAN_LUC_CP'+checkpoint+'.html';a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);
 }
-function montarFrameTemporario(container,html){
+// A standalone, network-loaded host has its own CSP. Never relax JL's top-level
+// script-src: srcdoc inherits it and blocks the candidate's inline/data scripts.
+function montarFrameTemporario(container){
  const old=container.querySelector('iframe');if(!old)throw Error('Página de teste indisponível.');
  const frame=document.createElement('iframe');frame.id=old.id;frame.title=old.title||'Ambiente temporário de teste';frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('sandbox','allow-scripts allow-downloads');
- // Each opening has a new browsing context; never reuse a frame cleared by a prior close event.
- const csp=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; connect-src 'none'; frame-src about: data: blob:; object-src 'none'; form-action 'none'; base-uri 'none'">`;
- frame.srcdoc=/<head(?:\s[^>]*)?>/i.test(html)?html.replace(/<head(?:\s[^>]*)?>/i,m=>m+csp):/^<!doctype[^>]*>/i.test(html)?html.replace(/^<!doctype[^>]*>/i,m=>m+csp):csp+html;
  old.replaceWith(frame);return frame;
+}
+function iniciarHostPrevia(frame,spec,onReady,onError){
+ const nonce=spec.config?.nonce||crypto.randomUUID(),b={frame,listener:null,started:false,ready:false};
+ previewHostBridge=b;
+ b.listener=event=>{
+  if(previewHostBridge!==b||event.source!==frame.contentWindow||event.origin!=='null')return;
+  const d=event.data;
+  if(d?.type==='jl-preview-host-ready'&&d.version==='1'&&!b.started){
+   b.started=true;
+   frame.contentWindow.postMessage({type:'jl-preview-host-open',nonce,html:spec.html,hasFiles:!!spec.fields.length},'*');
+  }else if(d?.nonce===nonce&&((!spec.fields.length&&d.type==='jl-preview-host-loaded')||(spec.fields.length&&d.type==='jl-local-files-ready'))){
+   b.ready=true;onReady();
+  }else if(d?.type==='jl-preview-host-error'&&d.nonce===nonce){onError('O ambiente de teste não conseguiu iniciar.');}
+ };
+ window.addEventListener('message',b.listener);
+ frame.src=new URL('preview-host.html?v=0.12.20-rev21g',location.href).href;
+ setTimeout(()=>{if(previewHostBridge===b&&!b.ready)onError(b.started?'O sistema temporário não confirmou que seus scripts iniciaram.':'O ambiente isolado não carregou. Atualize o JL antes de tentar novamente.');},20000);
 }
 // The native file picker belongs to JL, not the restricted preview frame.
 // Only files explicitly selected in this dialog cross the isolated frame boundary.
 let previewFileBridge=null;
+let previewHostBridge=null;
 function encerrarEntradaLocal(){
+ const host=previewHostBridge;previewHostBridge=null;if(host)window.removeEventListener('message',host.listener);
  const b=previewFileBridge;previewFileBridge=null;
  if(b){window.removeEventListener('message',b.listener);b.inputs.forEach(x=>x.input.value='');}
  const panel=$id('jlPreviewFiles');if(panel){panel.replaceChildren();panel.hidden=true;}
@@ -292,7 +310,7 @@ function receptorArquivosLocais(config){
   if(event.source!==parent||!d||d.type!=='jl-local-files-set'||d.nonce!==config.nonce||!Number.isSafeInteger(d.seq)||!safe(d.entries))return;
   pending=d;void apply();
  });
- const ready=()=>send('jl-local-files-ready');
+ const ready=()=>{if(current().every(x=>x?.type==='file'&&!x.disabled))send('jl-local-files-ready');else{let n=0;const timer=setInterval(()=>{if(current().every(x=>x?.type==='file'&&!x.disabled)){clearInterval(timer);send('jl-local-files-ready');}else if(++n>=100)clearInterval(timer);},100);}};
  if(document.readyState==='complete')ready();else window.addEventListener('load',ready,{once:true});
 }
 function prepararEntradaLocal(html){
@@ -347,7 +365,11 @@ function mostrarPreviaInterna(html,r=null,selection=null){
  const dialog=$id('jlPreviewDialog');if(!dialog)throw Error('Página de teste indisponível.');previewContext=r;encerrarEntradaLocal();
  const sc=$id('jlPreviewScenarios');if(sc){sc.replaceChildren();sc.hidden=true;}
  if(r&&r.reconciliacao)html=montarPreviaComDados(html,r,selection||{tipo:'aprovados',indice:0});
- const spec=prepararEntradaLocal(html);const frame=montarFrameTemporario(dialog,spec.html);ativarEntradaLocal(frame,spec);if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+ const spec=prepararEntradaLocal(html);const frame=montarFrameTemporario(dialog);ativarEntradaLocal(frame,spec);
+ if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+ const activeTrial=trial;
+ iniciarHostPrevia(frame,spec,()=>{if(trial!==activeTrial||!activeTrial)return;activeTrial.aberta=true;$id('jlTrialReport').disabled=false;txt('jlTrialResult','Ambiente pronto. Teste seus arquivos; se funcionar, clique em Funcionou · aprovar teste.');},message=>{if(trial!==activeTrial||!activeTrial)return;activeTrial.aberta=false;$id('jlTrialReport').disabled=true;txt('jlTrialResult',message+' A aprovação permanece pendente.');});
+
 }
 // A release asset can redirect to another host and fail inside Pages.
 // Retrieve the exact same bytes from a read-only, private, content-addressed Git object.
@@ -395,7 +417,7 @@ async function openTrialPreview(){
   }
   if(editResult!==r)return;let context=r;
   if(r.reconciliacao){try{await carregarFixturesRevisao(r);}catch{context=null;}if(editResult!==r)return;}
-  mostrarPreviaInterna(html,context&&r.reconciliacao?context:null);previewContext=r;trial.aberta=true;$id('jlTrialReport').disabled=false;txt('jlTrialResult','Use suas planilhas ou dados de teste no próprio sistema. Se funcionar, clique em Funcionou · aprovar teste.');
+  trial.aberta=false;$id('jlTrialReport').disabled=true;txt('jlTrialResult','Iniciando o ambiente isolado. Aguarde a confirmação do sistema…');mostrarPreviaInterna(html,context&&r.reconciliacao?context:null);previewContext=r;
  }catch(e){txt('jlTrialResult',e.message+' A aprovação permanece pendente.');}
  finally{$id('jlOpenPreview').disabled=false;}
 }
@@ -1382,7 +1404,7 @@ $id('jlRepoCreate').addEventListener('click',async()=>{
  return ghDispatch('criar',{repositorio:n,descricao:desc,confirmar:priv?'CRIAR_PRIVADO':'CRIAR_PUBLICO'});
 });
 $id('jlEditReport').addEventListener('change',()=>{internalReport=null;controls();});
-$id('jlOpenPreview')?.addEventListener('click',openTrialPreview);$id('jlTrialReport')?.addEventListener('click',makeTrialReport);$id('jlTrialDownload')?.addEventListener('click',downloadTrialReport);$id('jlPreviewDialog')?.addEventListener('close',()=>{const dialog=$id('jlPreviewDialog');if(dialog?.open)return;previewContext=null;encerrarEntradaLocal();const f=$id('jlPreviewFrame');if(f){f.srcdoc='';f.setAttribute('sandbox','');}const sc=$id('jlPreviewScenarios');if(sc){sc.replaceChildren();sc.hidden=true;}});
+$id('jlOpenPreview')?.addEventListener('click',openTrialPreview);$id('jlTrialReport')?.addEventListener('click',makeTrialReport);$id('jlTrialDownload')?.addEventListener('click',downloadTrialReport);$id('jlPreviewDialog')?.addEventListener('close',()=>{const dialog=$id('jlPreviewDialog');if(dialog?.open)return;previewContext=null;encerrarEntradaLocal();const f=$id('jlPreviewFrame');if(f){f.removeAttribute('srcdoc');f.setAttribute('sandbox','');f.src='about:blank';}const sc=$id('jlPreviewScenarios');if(sc){sc.replaceChildren();sc.hidden=true;}});
 $id('jlRecoverReview')?.addEventListener('click',recoverReviews);$id('jlRecoverSelect')?.addEventListener('change',controls);$id('jlRecoverOpen')?.addEventListener('click',()=>{const h=recoverable.find(x=>x.id===$id('jlRecoverSelect').value);if(h)void reopenReview(h);});
 function splitCriteria(raw,goal){
  const source=raw.trim()||'';
