@@ -895,7 +895,8 @@ function ghControls(){
  $id('jlRepoRead').disabled=!active||!!ghRequest||!ghTree||!$id('jlRepoFile').value;
  $id('jlRepoCreate').disabled=!active||!!ghRequest||ghAccount==='organizacao';
  $id('jlRepoCheck').disabled=!active||!ghRequest;
- $id('jlEditPropose').disabled=!active||!!ghRequest||!ghTree||!$id('jlEditGoal').value.trim()||(((!revisionContext&&$id('jlManualFile').checked)||ghTree?.automelhoria)&&!$id('jlRepoFile').value);
+ window.JLPedido?.sincronizar('github',!!ghRequest||ghBusy||busy);
+ $id('jlEditPropose').disabled=!!window.JLPedido?.pendente('github')||!active||!!ghRequest||!ghTree||!$id('jlEditGoal').value.trim()||(((!revisionContext&&$id('jlManualFile').checked)||ghTree?.automelhoria)&&!$id('jlRepoFile').value);
  $id('jlDecisionActions').hidden=!editResult;$id('jlDiffDetails').hidden=!editResult;$id('jlImportReport').hidden=!editResult||!!trial?.manifest;
  $id('jlEditReport').disabled=!active||!!ghRequest||!editResult;
  const hasReport=!!$id('jlEditReport').files?.length,autoBlocked=editResult?.validacao_integrada?.estado==='reprovada'||editResult?.validacao_integrada?.estado==='bloqueada',approved=!!internalReport?.criterios?.length&&internalReport.criterios.every(x=>x.estado==='APROVADO');
@@ -1129,7 +1130,7 @@ async function abrirPreviaConciliacao(r,selection=null){
 function reformularConciliacao(r){
  ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
  const sel=$id('jlRepoSelect');if(sel&&![...sel.children].some(x=>x.value===r.repositorio))sel.append(repoOption(r.repositorio,r.repositorio));if(sel)sel.value=r.repositorio;
- $id('jlEditGoal').value=r.pedido.objetivo;$id('jlEditCriteria').value=criteriosContinuidade(r.pedido.criterios);
+ window.JLPedido?.limpar('github');$id('jlEditGoal').value=r.pedido.objetivo;$id('jlEditCriteria').value=criteriosContinuidade(r.pedido.criterios);
  txt('jlRepoMessage','Decisões anteriores preservadas no histórico; descreva o que precisa mudar.');openGuide('jlEditGoal');controls();
 }
 function compararCampos(a,b){
@@ -1526,14 +1527,14 @@ function organizeCriteria(){const box=$id('jlEditCriteria'),parts=splitCriteria(
 }
 $id('jlSplitCriteria').addEventListener('click',organizeCriteria);
 $id('jlEditPropose').addEventListener('click',async()=>{
- if(!ghTree)return;
+ if(!ghTree||window.JLPedido?.pendente('github'))return;
  const manual=(!revisionContext&&$id('jlManualFile').checked)||ghTree.automelhoria===true;
  const f=manual?ghTree.arquivos.find(v=>v.caminho===$id('jlRepoFile').value):{caminho:'__PROJETO__',blob:'AUTO',bytes:0};if(!f)return;
  let objetivo=$id('jlEditGoal').value.trim();if(!objetivo)return;const criterios=organizeCriteria();if(!criterios)return;
  if($id('jlSemModelo')?.checked&&ghTree.automelhoria===true){txt('jlEditInfo','A automelhoria declarativa ainda não possui busca local homologada. Nenhuma chamada ao Groq será feita.');return;}
  if($id('jlSemModelo')?.checked){
   if(revisionContext){const feedback=$id('jlRevisionFeedback').value.trim();if(!feedback){txt('jlRevisionTitle','Descreva o que não funcionou.');return;}objetivo+='\nAjuste solicitado após o teste: '+feedback;if(objetivo.length>2000){txt('jlRevisionTitle','O pedido e o ajuste excedem o limite; encurte o texto.');return;}}
-  if(!await central('Autonomia sem Groq','Buscar alternativas nos casos verificados do projeto, sem chamada a modelo externo. Se não houver evidência suficiente, o Jean Luc bloqueia e explica. Nenhuma publicação ou alteração no projeto.\n\n'+criterios,{confirm:true,action:'Autorizar busca local'}))return;
+  if(!await central('Autonomia sem Groq','Buscar alternativas nos casos verificados do projeto, sem chamada a modelo externo. Se não houver evidência suficiente, o Jean Luc bloqueia e explica. Nenhuma publicação ou alteração no projeto.\n\nPedido revisado:\n'+objetivo+'\n\nRegras e critérios:\n'+criterios,{confirm:true,action:'Autorizar busca local'}))return;
   clearCandidate('Busca autônoma iniciada, sem Groq.');resetRevision();
   return ghDispatch('propor',{repositorio:ghTree.repositorio,commit:ghTree.commit,arquivo:'__PROJETO__',blob:'AUTO',objetivo,criterios,modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO'});
  }
@@ -1548,7 +1549,7 @@ $id('jlEditPropose').addEventListener('click',async()=>{
 
  if(!objetivo||!criterios||objetivo.length>2000||criterios.length>2000||f.bytes>900*1024){txt('jlEditInfo','Defina objetivo e critérios e selecione fonte até 900 KiB.');return;}
  const two=$id('jlEditTwo').checked,auto=ghTree.automelhoria===true;
- if(!await central(auto?'Autorizar automelhoria':'Preparar candidato',(auto?'Criar ou ajustar extensão declarativa própria. ':!manual?'Analisar o conteúdo do projeto selecionado no ambiente privado. Se localizar um escopo seguro, enviar somente os arquivos relevantes (até quatro) ou seus trechos ao modelo. Uma missão integrada nunca publica. ':f.bytes>12000?'Enviar somente trechos selecionados do arquivo grande. ':'Enviar somente o arquivo selecionado, ' )+(revisao?'O contexto e a correção do candidato anterior serão incluídos. ':'')+'Objetivo e critérios à Groq existente para '+(two?'até duas chamadas':'uma chamada')+' supervisionada(s)? Nenhuma alteração ou publicação no repositório.\n\nCritérios independentes:\n'+criterios,{confirm:true,action:'Autorizar modelo'}))return;
+ if(!await central(auto?'Autorizar automelhoria':'Preparar candidato',(auto?'Criar ou ajustar extensão declarativa própria. ':!manual?'Analisar o conteúdo do projeto selecionado no ambiente privado. Se localizar um escopo seguro, enviar somente os arquivos relevantes (até quatro) ou seus trechos ao modelo. Uma missão integrada nunca publica. ':f.bytes>12000?'Enviar somente trechos selecionados do arquivo grande. ':'Enviar somente o arquivo selecionado, ' )+(revisao?'O contexto e a correção do candidato anterior serão incluídos. ':'')+'Objetivo e critérios à Groq existente para '+(two?'até duas chamadas':'uma chamada')+' supervisionada(s)? Nenhuma alteração ou publicação no repositório.\n\nPedido revisado:\n'+objetivo+'\n\nCritérios independentes:\n'+criterios,{confirm:true,action:'Autorizar modelo'}))return;
  clearCandidate(revisao?'Preparando a nova versão corrigida.':'Preparando um novo candidato.');
  const revisaoFields=revisao?{release:revisao.tag,aprovacao:revisao.hash,relatorio:JSON.stringify({schema:'jl-revisao-v1',feedback})}:{};
  resetRevision();
@@ -1585,7 +1586,7 @@ function startRevision(restoreFields=true){
  if(!ghTree||ghTree.repositorio!==r.repositorio||ghTree.commit!==r.commit_original){if(r.modo==='automelhoria'){txt('jlEditInfo','A automelhoria precisa ser reaberta na mesma revisão do registro.');openGuide('github-projetos');return;}ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};const sel=$id('jlRepoSelect');if(![...sel.children].some(x=>x.value===r.repositorio))sel.append(repoOption(r.repositorio,r.repositorio));sel.value=r.repositorio;txt('jlRepoInfo','Revisão original do candidato carregada: '+r.repositorio+' · '+r.commit_original.slice(0,12));}
  $id('jlManualFile').checked=false;
  const goal=$id('jlEditGoal'),crit=$id('jlEditCriteria');
- if(restoreFields){if(r.pedido?.objetivo)goal.value=r.pedido.objetivo;if(r.pedido?.criterios)crit.value=r.pedido.criterios;}
+ if(restoreFields){window.JLPedido?.limpar('github');if(r.pedido?.objetivo)goal.value=r.pedido.objetivo;if(r.pedido?.criterios)crit.value=r.pedido.criterios;}
  const feedback=trialRows.filter(c=>c.sel.value==='REPROVADO').map(c=>'Não funcionou: '+c.descricao+(c.obs.value?' — '+c.obs.value:'')).join('; ');
  revisionContext={repo:r.repositorio,commit:r.commit_original,tag:r.tag,hash:r.aprovacao_sha256,checkpoint:r.checkpoint};
  $id('jlRevisionBox').hidden=false;txt('jlRevisionTitle','Corrigir a versão CP'+r.checkpoint+' — sem publicar');
@@ -1595,7 +1596,7 @@ function startRevision(restoreFields=true){
  const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();
  controls();openGuide('jlRevisionFeedback');
 }
-function newRequest(){resetRevision();clearCandidate('Novo pedido. Nenhuma versão em revisão.');$id('jlEditGoal').value='';$id('jlEditCriteria').value='';controls();openGuide('jlEditGoal');}
+function newRequest(){window.JLPedido?.limpar('github');resetRevision();clearCandidate('Novo pedido. Nenhuma versão em revisão.');$id('jlEditGoal').value='';$id('jlEditCriteria').value='';controls();openGuide('jlEditGoal');}
 $id('jlRequestCorrection')?.addEventListener('click',()=>startRevision());
 $id('jlTrialReject')?.addEventListener('click',()=>startRevision());
 $id('jlPreviewReject')?.addEventListener('click',()=>{const r=previewContext;if(r&&r.reconciliacao&&r.estado!=='aguardando_revisao'){const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();reformularConciliacao(r);return;}startRevision();});
