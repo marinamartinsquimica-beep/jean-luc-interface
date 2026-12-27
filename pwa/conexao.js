@@ -688,6 +688,7 @@ function renderMissionHistory(){
   const d=el('div','');d.append(el('strong',h.repo+' · '+h.state),el('p',h.goal||'Pedido original não registrado.'),el('p','CP'+h.checkpoint+(h.date?' · '+new Date(h.date).toLocaleString('pt-BR'):'')));
   if(['Revisão pendente','Opções para revisar','Aprendizado registrado'].includes(h.state)){const b=el('button',h.state==='Aprendizado registrado'?'Ver decisões e continuar':'Continuar teste');b.className='secondary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>reopenReview(h));d.append(b);}
   if(h.state==='Bloqueado'&&h.bloqueio==='CONTRATOS_EXISTENTES_NAO_DEFINEM_NOVO_RESULTADO'){const b=el('button','Retomar pedido salvo');b.type='button';b.className='primary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>retomarPedidoBloqueado(h));d.append(b);}
+  if(h.state==='Correção solicitada'){const b=el('button','Retomar correção');b.type='button';b.className='primary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>retomarCorrecaoSalva(h));d.append(b);}
   if(h.state==='Aplicado em candidato'&&h.appliedReceipt){const b=el('button','Continuar para PUBLICAR');b.type='button';b.className='primary';b.addEventListener('click',()=>{if(!key||!data||ghRequest||ghBusy||busy)return;if(ghAccount!==h.conta)switchAccount(h.conta);mostrarPublicacao(h.appliedReceipt);openGuide('jlReviewPanel');});d.append(b);}
   if(h.publishedReceipt){
    const link=linkPublicadoVerificado(h.publishedReceipt);
@@ -714,7 +715,7 @@ async function recoverReviews(){
    const identidade={tag:v.tag_name,aprovacao:d.aprovacao_sha256,nomeRepo:d.repositorio,repoId:d.repositorio_id,commitOriginal:d.commit_original,conta:d.conta==='radar-regulatorio'?'organizacao':'pessoal'};const recibo=selecionarReciboPublicado(parsed,identidade);const pub=publicacaoDaMissao(d);const state=recibo?(linkPublicadoVerificado(recibo)?'Publicado e verificado':'Código publicado · site pendente'):pub?'Publicado e verificado':applied.has(d.aprovacao_sha256)||history.some(h=>h.id===d.solicitacao&&h.estado==='Aplicado em candidato')?'Aplicado em candidato':local?'Correção solicitada':d.estado==='aguardando_revisao'?(/^[a-f0-9]{64}$/.test(d.aprovacao_sha256||'')?'Revisão pendente':'Revisão supervisionada'):d.previa_opcoes?.tipo==='opcoes_de_regra_isoladas'?'Opções para revisar':d.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'?'Aprendizado registrado':'Bloqueado';
    missionHistory.push({...identidade,id:d.solicitacao,checkpoint:d.checkpoint,repo:(d.conta?d.conta+'/':'')+String(d.repositorio||''),conta:d.conta==='radar-regulatorio'?'organizacao':'pessoal',goal:String(d.pedido?.objetivo||''),arquivo:String(d.arquivo||''),state,date:v.created_at,tag:v.tag_name,execucaoPublicacao:pub?.execucao_publicacao||null,appliedReceipt:aplicacoes.find(({d:a})=>a.aprovacao_sha256===d.aprovacao_sha256&&reciboPublicavel(a))?.d||null,publishedReceipt:recibo,bloqueio:String(d.bloqueio||''),feedbackKey:d.feedback_opcoes?.plano_sha256||d.previa_opcoes?.plano_sha256||null});
   }
-  missionHistory.sort((a,b)=>b.checkpoint-a.checkpoint);const latest=new Set();for(const h of missionHistory){if(h.feedbackKey){const k=h.repo+'|'+h.feedbackKey;if(latest.has(k)&&['Aprendizado registrado','Opções para revisar'].includes(h.state))h.state='Continuado em checkpoint posterior';latest.add(k);}}recoverable=missionHistory.filter(h=>['Revisão pendente','Opções para revisar','Aprendizado registrado'].includes(h.state));
+  missionHistory.sort((a,b)=>b.checkpoint-a.checkpoint);const latest=new Set();for(const h of missionHistory){if(h.feedbackKey){const k=h.repo+'|'+h.feedbackKey;if(latest.has(k)&&['Aprendizado registrado','Opções para revisar'].includes(h.state))h.state='Continuado em checkpoint posterior';latest.add(k);}}recoverable=missionHistory.filter(h=>['Revisão pendente','Opções para revisar','Aprendizado registrado','Correção solicitada'].includes(h.state));
   const select=$id('jlRecoverSelect');select.replaceChildren(repoOption('','Selecione uma missão para continuar'));
   for(const h of recoverable)select.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+(h.goal||h.arquivo).slice(0,120)));
   select.classList.remove('hide');$id('jlRecoverOpen').classList.remove('hide');
@@ -738,6 +739,45 @@ async function retomarPedidoBloqueado(h){
  }catch(e){txt('jlHistoryStatus',e.message);result=null;}
  finally{ghBusy=false;controls();}
  if(result){openGuide('jlProgressCard');return ghDispatch('propor',{repositorio:result.repositorio,commit:result.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:result.pedido.objetivo,criterios:criteriosContinuidade(result.pedido.criterios),modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO'});}
+}
+// Rascunho local da correção contém somente os campos editáveis, nunca
+// credenciais, planilhas, candidatos ou aprovações. A identidade é conferida
+// novamente contra o checkpoint privado antes de restaurar o estado.
+const CORRECOES_KEY=HIST_KEY+'-rascunhos-correcao-v1';
+function rascunhosCorrecao(){
+ const d=storageGet(window.localStorage,CORRECOES_KEY,[]);
+ return Array.isArray(d)?d.filter(x=>x&&uuid(x.id)&&Number.isSafeInteger(x.checkpoint)&&typeof x.repo==='string'&&/^[a-f0-9]{40}$/.test(x.commit||'')&&/^[a-f0-9]{64}$/.test(x.hash||'')&&['pessoal','organizacao'].includes(x.conta)&&Number.isSafeInteger(x.repoId)&&typeof x.objetivo==='string'&&x.objetivo.length<=2000&&typeof x.criterios==='string'&&x.criterios.length<=2000&&typeof x.feedback==='string'&&x.feedback.length<=1800).slice(0,30):[];
+}
+function salvarRascunhoCorrecao(){
+ const r=revisionContext;if(!r||!uuid(r.id)||!ghTree||r.repo!==ghTree.repositorio||r.commit!==ghTree.commit||r.conta!==ghAccount)return;
+ const d={id:r.id,checkpoint:r.checkpoint,repo:r.repo,commit:r.commit,hash:r.hash,conta:r.conta,repoId:r.repoId,objetivo:$id('jlEditGoal').value,criterios:$id('jlEditCriteria').value,feedback:$id('jlRevisionFeedback').value};
+ if(d.objetivo.length>2000||d.criterios.length>2000||d.feedback.length>1800)return;
+ storageSet(window.localStorage,CORRECOES_KEY,[d,...rascunhosCorrecao().filter(x=>x.id!==d.id)].slice(0,30));
+}
+async function retomarCorrecaoSalva(h){
+ if(!key||!data||busy||ghBusy||ghRequest||h.state!=='Correção solicitada'||!uuid(h.id)||!Number.isSafeInteger(h.checkpoint)||h.publishedReceipt||h.appliedReceipt)return;
+ ghBusy=true;controls();let r=null;
+ try{
+  const tag='jl-estado-cp-'+h.checkpoint+'-'+h.id,rel=await api('/repos/'+REPO+'/releases/tags/'+tag);
+  r=JSON.parse(rel.body);
+  if(rel.tag_name!==tag||r.schema!=='jl-github-edicao-v1'||r.solicitacao!==h.id||r.checkpoint!==h.checkpoint||r.estado!=='aguardando_revisao'||r.publicado!==false||r.alterou_projeto!==false||r.modo!=='externo'||! /^[a-f0-9]{64}$/.test(r.aprovacao_sha256||'')||! /^[a-f0-9]{64}$/.test(r.checkpoint_sha256||'')||typeof r.pedido?.objetivo!=='string'||!r.pedido.objetivo.trim()||r.pedido.objetivo.length>2000||typeof r.pedido.criterios!=='string'||r.pedido.criterios.length>2000||publicacaoDaMissao(r))throw Error('Correção salva divergente ou já publicada.');
+  assertResultAccount(r,h.conta,h.conta==='organizacao'?{nome:h.nomeRepo,id:h.repoId}:null);
+  if(r.repositorio!==h.nomeRepo||r.repositorio_id!==h.repoId||r.commit_original!==h.commitOriginal||r.aprovacao_sha256!==h.aprovacao)throw Error('Identidade do projeto ou candidato divergente.');
+  const draft=rascunhosCorrecao().find(x=>x.id===h.id&&x.checkpoint===h.checkpoint&&x.repo===r.repositorio&&x.commit===r.commit_original&&x.hash===r.aprovacao_sha256&&x.conta===h.conta&&x.repoId===r.repositorio_id);
+  if(ghAccount!==h.conta)switchAccount(h.conta);
+  clearCandidate('Pedido e correções anteriores recuperados. Nenhuma execução ou publicação iniciada.');resetRevision();window.JLPedido?.limpar('github');
+  ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
+  const sel=$id('jlRepoSelect');if(![...sel.children].some(x=>x.value===r.repositorio))sel.append(repoOption(r.repositorio,r.repositorio));sel.value=r.repositorio;
+  $id('jlManualFile').checked=false;$id('jlSemModelo').checked=true;
+  $id('jlEditGoal').value=draft?.objetivo??r.pedido.objetivo;$id('jlEditCriteria').value=draft?.criterios??criteriosContinuidade(r.pedido.criterios);
+  revisionContext={id:r.solicitacao,repo:r.repositorio,repoId:r.repositorio_id,conta:h.conta,commit:r.commit_original,tag,hash:r.aprovacao_sha256,checkpoint:r.checkpoint,retomada:true};
+  $id('jlRevisionFeedback').value=draft?.feedback??'';$id('jlRevisionBox').hidden=false;
+  txt('jlRevisionTitle','Correção recuperada · CP'+r.checkpoint+' · ajuste adicional opcional');
+  txt('jlRepoInfo','CP'+r.checkpoint+' · '+r.repositorio+' · '+r.commit_original.slice(0,12));
+  txt('jlHistoryStatus','Pedido e regras recuperados; nenhuma execução iniciada.');
+  salvarRascunhoCorrecao();openGuide('jlEditGoal');
+ }catch(e){txt('jlHistoryStatus',e.message||'Não foi possível recuperar a correção.');}
+ finally{ghBusy=false;controls();}
 }
 async function reopenReview(h){
  if(!key||!data||busy||ghBusy||ghRequest||!uuid(h.id)||!Number.isSafeInteger(h.checkpoint))return;
@@ -1695,7 +1735,7 @@ $id('jlRepoCreate').addEventListener('click',async()=>{
 });
 $id('jlEditReport').addEventListener('change',()=>{internalReport=null;controls();});
 $id('jlOpenPreview')?.addEventListener('click',openTrialPreview);$id('jlTrialReport')?.addEventListener('click',makeTrialReport);$id('jlTrialDownload')?.addEventListener('click',downloadTrialReport);$id('jlPreviewDialog')?.addEventListener('close',()=>{const dialog=$id('jlPreviewDialog');if(dialog?.open)return;previewContext=null;encerrarEntradaLocal();const f=$id('jlPreviewFrame');if(f){f.removeAttribute('srcdoc');f.setAttribute('sandbox','');f.src='about:blank';}const sc=$id('jlPreviewScenarios');if(sc){sc.replaceChildren();sc.hidden=true;}});
-$id('jlRecoverReview')?.addEventListener('click',recoverReviews);$id('jlRecoverSelect')?.addEventListener('change',controls);$id('jlRecoverOpen')?.addEventListener('click',()=>{const h=recoverable.find(x=>x.id===$id('jlRecoverSelect').value);if(h)void reopenReview(h);});
+$id('jlRecoverReview')?.addEventListener('click',recoverReviews);$id('jlRecoverSelect')?.addEventListener('change',controls);$id('jlRecoverOpen')?.addEventListener('click',()=>{const h=recoverable.find(x=>x.id===$id('jlRecoverSelect').value);if(h)void (h.state==='Correção solicitada'?retomarCorrecaoSalva(h):reopenReview(h));});
 function splitCriteria(raw,goal){
  const source=raw.trim()||'';
  const parts=[];let buf='',depth=0;
@@ -1718,7 +1758,7 @@ $id('jlEditPropose').addEventListener('click',async()=>{
  let objetivo=$id('jlEditGoal').value.trim();if(!objetivo)return;const criterios=organizeCriteria();if(!criterios)return;
  if($id('jlSemModelo')?.checked&&ghTree.automelhoria===true){txt('jlEditInfo','A automelhoria declarativa ainda não possui busca local homologada. Nenhuma chamada ao Groq será feita.');return;}
  if($id('jlSemModelo')?.checked){
-  if(revisionContext){const feedback=$id('jlRevisionFeedback').value.trim();if(!feedback){txt('jlRevisionTitle','Descreva o que não funcionou.');return;}objetivo+='\nAjuste solicitado após o teste: '+feedback;if(objetivo.length>2000){txt('jlRevisionTitle','O pedido e o ajuste excedem o limite; encurte o texto.');return;}}
+  if(revisionContext){const feedback=$id('jlRevisionFeedback').value.trim();if(!feedback&&!revisionContext.retomada){txt('jlRevisionTitle','Descreva o que não funcionou.');return;}if(feedback)objetivo+='\nAjuste solicitado após o teste: '+feedback;if(objetivo.length>2000){txt('jlRevisionTitle','O pedido e o ajuste excedem o limite; encurte o texto.');return;}}
   if(!await central('Autonomia sem Groq','Buscar alternativas nos casos verificados do projeto, sem chamada a modelo externo. Se não houver evidência suficiente, o Jean Luc bloqueia e explica. Nenhuma publicação ou alteração no projeto.\n\nPedido revisado:\n'+objetivo+'\n\nRegras e critérios:\n'+criterios,{confirm:true,action:'Autorizar busca local'}))return;
   clearCandidate('Busca autônoma iniciada, sem Groq.');resetRevision();
   return ghDispatch('propor',{repositorio:ghTree.repositorio,commit:ghTree.commit,arquivo:'__PROJETO__',blob:'AUTO',objetivo,criterios,modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO'});
@@ -1773,9 +1813,9 @@ function startRevision(restoreFields=true){
  const goal=$id('jlEditGoal'),crit=$id('jlEditCriteria');
  if(restoreFields){window.JLPedido?.limpar('github');if(r.pedido?.objetivo)goal.value=r.pedido.objetivo;if(r.pedido?.criterios)crit.value=r.pedido.criterios;}
  const feedback=trialRows.filter(c=>c.sel.value==='REPROVADO').map(c=>'Não funcionou: '+c.descricao+(c.obs.value?' — '+c.obs.value:'')).join('; ');
- revisionContext={repo:r.repositorio,commit:r.commit_original,tag:r.tag,hash:r.aprovacao_sha256,checkpoint:r.checkpoint};
+ revisionContext={id:r.solicitacao,repo:r.repositorio,repoId:r.repositorio_id,conta:ghAccount,commit:r.commit_original,tag:r.tag,hash:r.aprovacao_sha256,checkpoint:r.checkpoint};
  $id('jlRevisionBox').hidden=false;txt('jlRevisionTitle','Corrigir a versão CP'+r.checkpoint+' — sem publicar');
- $id('jlRevisionFeedback').value=feedback.slice(0,1800);
+ $id('jlRevisionFeedback').value=feedback.slice(0,1800);salvarRascunhoCorrecao();
  history=history.map(h=>h.id===r.solicitacao?{...h,estado:'Correção solicitada'}:h);storageSet(window.localStorage,HIST_KEY,history);renderHistory();
  clearCandidate('Você pediu correção. A versão anterior foi preservada no histórico.');
  const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();
@@ -1787,6 +1827,7 @@ $id('jlTrialReject')?.addEventListener('click',()=>startRevision());
 $id('jlPreviewReject')?.addEventListener('click',()=>{const r=previewContext;if(r&&r.reconciliacao&&r.estado!=='aguardando_revisao'){const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();reformularConciliacao(r);return;}startRevision();});
 $id('jlNewRequest')?.addEventListener('click',newRequest);
 $id('jlCancelRevision')?.addEventListener('click',newRequest);
+for(const field of ['jlEditGoal','jlEditCriteria','jlRevisionFeedback'])$id(field)?.addEventListener('input',salvarRascunhoCorrecao);
 $id('jlEditGoal')?.addEventListener('input',()=>{const out=$id('jlFileSuggestion');if(out)out.textContent='';controls();});
 clearProgress();renderHistory();void renderExtensions();controls();showPage($id('inicio'));
 })();
