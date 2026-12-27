@@ -111,15 +111,38 @@ function sintetizar(trechos){
  return {objetivo,evidencias,contexto,modo:'sintese_assistida'};
 }
 
+// Evidências explícitas, não completar lacunas com uma fonte inventada.
+// As funções são independentes: transformação, origem autorizada e invariantes.
+// Os campos editáveis permanecem a fonte da missão enviada.
+function papeisPedido(trechos){
+ const fontes=[],invariantes=[],condicoes=[];
+ for(const t of trechos){
+  const v=limparFrase(t.texto),n=normal(v);
+  // Nunca promova uma fonte por mera menção ou instrução negativa.
+  const forbidden=/\b(?:nao|nunca)\s+(?:use|usar|utilize|utilizar|considere|considerar|confie|confiar)\b/.test(n);
+  if(!forbidden){
+   const a=v.match(/\b(?:equiparar|comparar)\s+(?:ao|a|com o|com a)\s+([^,;.!?]{2,100}?)\s+que\s+(?:vem|est[aá]|[eé])\s+(?:da?\s+forma\s+)?(?:corret[oa]|confi[aá]vel|v[aá]lid[oa])/i);
+   const b=v.match(/\b(?:use|utilize|considere|adote|consulte)\s+(?:o|a|os|as)?\s*([^,;.!?]{2,100}?)\s+como\s+(?:a\s+)?(?:fonte|refer[eê]ncia)\b/i);
+   const c=v.match(/(?:^|\b(?:a|uma)\s+)(?:fonte|refer[eê]ncia)\s*(?:de\s+\w+\s*)?(?:é\s+|:\s*)([^,;.!?]{2,100})/i);
+   const d=v.match(/\b(?:utilize|use|consulte)\b[^,;.!?]{0,100}\b(?:v[ií]nculos|cadastro|identidades)\b[^,;.!?]{0,80}\b(?:na|no|da|do)\s+(?:planilha\s+)?([^,;.!?]{2,100}?)(?:\s*,|\s+mesmo\b|\s+independentemente\b|$)/i);
+   const f=(a||b||c||d)?.[1]?.trim();
+   if(f)fontes.push({nome:f,evidencia:t.texto});
+  }
+  if(/\b(?:preserv\w*|mantenh\w*|conserv\w*|sem alterar|nao (?:alter\w*|mud\w*)|continua\w*|exatamente como)\b/.test(n)||/\b(?:cruzamento|comparacao|conferencia|agrupamento|calculo|consolidacao)\b[^.!?]{0,100}\b(?:por|com base em|pela|pelo)\b/.test(n))invariantes.push(t.texto);
+  if(/\b(?:somente|apenas|quando|caso|se)\b/.test(n)&&/\b(?:avise|informe|confirm\w*|avis\w*|notific\w*|cadast\w*)\b/.test(n))condicoes.push(t.texto);
+ }
+ const unicas=[...new Map(fontes.map(f=>[normal(f.nome),f])).values()];
+ return {fonte:unicas.length===1?unicas[0]:null,fontes:unicas,invariantes,condicoes,incerto:unicas.length>1};
+}
 function analisar(raw){
  const original=String(raw||'').trim(),trechos=segmentos(original).map(texto=>({texto,tipo:tipo(texto)}));
  // Se não houver uma ação inequívoca, preserve o texto integral como pedido;
  // não exija uma construção de frase ou palavra-chave para deixar avançar.
  const regras=trechos.filter(t=>t.tipo==='regra').map(t=>t.texto);
  const objetivo=trechos.filter(t=>t.tipo!=='regra').map(t=>t.texto).join(' ');
- const temPedido=trechos.some(t=>t.tipo==='pedido');
- if(!objetivo||!temPedido)return {original,objetivo:original,regras:[],trechos,incerto:true};
- const sintese=sintetizar(trechos); return {original,objetivo:sintese?.objetivo||objetivo,regras,trechos,incerto:!regras.length,sintese:sintese||null};
+ const temPedido=trechos.some(t=>t.tipo==='pedido'),papeis=papeisPedido(trechos);
+ if(!objetivo||!temPedido)return {original,objetivo:original,regras:[],trechos,papeis,incerto:true};
+ const sintese=sintetizar(trechos); return {original,objetivo:sintese?.objetivo||objetivo,regras,trechos,papeis,incerto:!regras.length,sintese:sintese||null};
 }
 const states={};
 const ids={github:{raw:'jlEditRaw',goal:'jlEditGoal',rules:'jlEditCriteria',button:'jlOrganizeGithub',status:'jlOrganizeGithubStatus',undo:'jlUndoGithub'},local:{raw:'jlLocalRaw',goal:'jlLocalGoal',rules:'jlLocalCriteria',button:'jlOrganizeLocal',status:'jlOrganizeLocalStatus',undo:'jlUndoLocal'}};
@@ -141,6 +164,10 @@ function bind(scope){
   state.organized=raw.value;state.lastGoal=goal.value;state.lastRules=rules.value;
   goal.dispatchEvent(new Event('input',{bubbles:true}));rules.dispatchEvent(new Event('input',{bubbles:true}));
   status.textContent=result.incerto?'Texto preservado no pedido. Não identifiquei regras independentes com segurança; você pode incluí-las abaixo.':(result.sintese?'Objetivo sintetizado a partir do seu texto; ':'')+result.regras.length+' regra(s) sugerida(s). Confira os dois campos e edite se necessário. Nenhuma execução iniciada.';
+  const roles=result.papeis;
+  if(roles.fonte)status.textContent+=' Fonte de comprovação indicada: '+roles.fonte.nome+'.';
+  if(roles.incerto)status.textContent+=' Existem várias possíveis fontes de comprovação; confira as regras, nenhuma foi escolhida automaticamente.';
+  if(roles.invariantes.length)status.textContent+=' Regra(s) a preservar: '+roles.invariantes.map(limparFrase).join('; ')+'.';
  });
  undo?.addEventListener('click',()=>{
   if(!state.previous||raw.disabled||goal.disabled||rules.disabled)return;
