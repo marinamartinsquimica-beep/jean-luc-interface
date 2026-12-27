@@ -24,7 +24,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='6cf1bf674ef2d33e14776730df79c110ae99adea6353ae68b28c6d66992ad9c0';
+const operationalSha256='7edb457a55c87dfd14c4842c5e0664c70d6676107a4f07b5437d5641d148d6a9';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let trial=null,internalReport=null,trialRows=[],recoverable=[],missionHistory=[],revisionContext=null,latestPrivate=null;
 const editWorkflow='/repos/'+REPO+'/actions/workflows/jean-luc-editar.yml';
@@ -94,7 +94,7 @@ function finishGithub(r,estado,checkpoint,message){
  const op=ghOperation,id=ghRequest;if(op==='aplicar'&&estado==='Finalizado'&&ghApplyTarget){history=history.map(h=>h.id===ghApplyTarget?{...h,estado:'Aplicado em candidato'}:h);missionHistory=missionHistory.map(h=>h.id===ghApplyTarget?{...h,state:'Aplicado em candidato'}:h);recoverable=recoverable.filter(h=>h.id!==ghApplyTarget);const sel=$id('jlRecoverSelect');sel.replaceChildren(repoOption('','Selecione uma missão para continuar'));for(const h of recoverable)sel.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+(h.goal||h.arquivo).slice(0,120)));renderMissionHistory();}recordHistory(r,op,estado,checkpoint,id);
  progress(op,message,'Execução #'+r.run_number+(Number.isSafeInteger(checkpoint)?' · checkpoint '+checkpoint:'')+' · '+new Date().toLocaleTimeString('pt-BR'),estado,1,1);
  clearInterval(ghTimer);ghTimer=null;ghRequest=null;ghOperation=null;ghRunId=null;ghStarted=0;ghApplyTarget=null;storageRemove(window.sessionStorage,PENDING_KEY);
- if(['propor','criar','aplicar'].includes(op)||estado==='Bloqueado'||estado==='Falhou')void central(estado==='Finalizado'?'Execução concluída':estado==='Revisão pendente'?'Candidato pronto para revisão':'Execução '+estado.toLowerCase(),message).then(()=>{if(op==='propor')openGuide('jlReviewPanel');});
+ if(['propor','criar','aplicar'].includes(op)||estado==='Bloqueado'||estado==='Falhou')void central(estado==='Finalizado'?'Execução concluída':estado==='Revisão pendente'?'Candidato pronto para revisão':'Execução '+estado.toLowerCase(),message).then(()=>{if(op==='propor'||op==='aplicar')openGuide('jlReviewPanel');});
  else if(estado==='Finalizado'&&op==='listar')openGuide('jlRepoSelect');
  else if(estado==='Finalizado'&&op==='inspecionar')openGuide('jlEditGoal');
 }
@@ -286,7 +286,7 @@ function renderMissionHistory(){
  const rows=missionHistory.filter(h=>[h.repo,h.goal,h.state,'CP'+h.checkpoint].join(' ').toLowerCase().includes(query));
  for(const h of rows){const card=el('div','');card.className='statuscard';
   const d=el('div','');d.append(el('strong',h.repo+' · '+h.state),el('p',h.goal||'Pedido original não registrado.'),el('p','CP'+h.checkpoint+(h.date?' · '+new Date(h.date).toLocaleString('pt-BR'):'')));
-  if(['Revisão pendente','Opções para revisar'].includes(h.state)){const b=el('button','Continuar teste');b.className='secondary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>reopenReview(h));d.append(b);}
+  if(['Revisão pendente','Opções para revisar','Aprendizado registrado'].includes(h.state)){const b=el('button',h.state==='Aprendizado registrado'?'Ver decisões e continuar':'Continuar teste');b.className='secondary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>reopenReview(h));d.append(b);}
   if(h.execucaoPublicacao){const pub=el('a','Consultar publicação confirmada ↗');pub.href='https://github.com/marinamartinsquimica-beep/'+encodeURIComponent(h.repo)+'/actions/runs/'+h.execucaoPublicacao;pub.target='_blank';pub.rel='noopener noreferrer';d.append(pub);}
   const a=el('a','Consultar resultado privado ↗');a.href='https://github.com/'+REPO+'/releases/tag/'+encodeURIComponent(h.tag);a.target='_blank';a.rel='noopener noreferrer';card.append(d,a);target.append(card);
  }
@@ -306,7 +306,7 @@ async function recoverReviews(){
    const pub=publicacaoDaMissao(d);const state=pub?'Publicado e verificado':applied.has(d.aprovacao_sha256)||history.some(h=>h.id===d.solicitacao&&h.estado==='Aplicado em candidato')?'Aplicado em candidato':local?'Correção solicitada':d.estado==='aguardando_revisao'?(/^[a-f0-9]{64}$/.test(d.aprovacao_sha256||'')?'Revisão pendente':'Revisão supervisionada'):d.previa_opcoes?.tipo==='opcoes_de_regra_isoladas'?'Opções para revisar':d.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'?'Aprendizado registrado':'Bloqueado';
    missionHistory.push({id:d.solicitacao,checkpoint:d.checkpoint,repo:(d.conta?d.conta+'/':'')+String(d.repositorio||''),conta:d.conta==='radar-regulatorio'?'organizacao':'pessoal',goal:String(d.pedido?.objetivo||''),arquivo:String(d.arquivo||''),state,date:v.created_at,tag:v.tag_name,execucaoPublicacao:pub?.execucao_publicacao||null});
   }
-  missionHistory.sort((a,b)=>b.checkpoint-a.checkpoint);recoverable=missionHistory.filter(h=>['Revisão pendente','Opções para revisar'].includes(h.state));
+  missionHistory.sort((a,b)=>b.checkpoint-a.checkpoint);recoverable=missionHistory.filter(h=>['Revisão pendente','Opções para revisar','Aprendizado registrado'].includes(h.state));
   const select=$id('jlRecoverSelect');select.replaceChildren(repoOption('','Selecione uma missão para continuar'));
   for(const h of recoverable)select.append(repoOption(h.id,'CP'+h.checkpoint+' · '+h.repo+' · '+(h.goal||h.arquivo).slice(0,120)));
   select.classList.remove('hide');$id('jlRecoverOpen').classList.remove('hide');
@@ -315,7 +315,7 @@ async function recoverReviews(){
  finally{ghBusy=false;controls();renderMissionHistory();}
 }
 function clearCandidate(message='Aguardando o resultado. As opções de teste aparecerão quando houver um candidato.'){
- clearTrial();editResult=null;$id('jlIntegratedTests').hidden=true;$id('jlIntegratedTests').replaceChildren();txt('jlPlanEvidence','');if($id('jlDiscoveredRules'))$id('jlDiscoveredRules').hidden=true;$id('jlDiscoveredRulesBody')?.replaceChildren();txt('jlEditInfo',message);txt('jlEditDiff','');clear('jlEditDownload');$id('jlEditReport').value='';
+ clearTrial();editResult=null;if($id('jlNextStep')){$id('jlNextStep').hidden=true;$id('jlNextStep').replaceChildren();}$id('jlIntegratedTests').hidden=true;$id('jlIntegratedTests').replaceChildren();txt('jlPlanEvidence','');if($id('jlDiscoveredRules'))$id('jlDiscoveredRules').hidden=true;$id('jlDiscoveredRulesBody')?.replaceChildren();txt('jlEditInfo',message);txt('jlEditDiff','');clear('jlEditDownload');$id('jlEditReport').value='';
 }
 async function reopenReview(h){
  if(!key||!data||busy||ghBusy||ghRequest||!uuid(h.id)||!Number.isSafeInteger(h.checkpoint))return;
@@ -325,7 +325,7 @@ async function reopenReview(h){
   if((r.assets||[]).some(x=>x.name===expected))result._assetName=expected;
   const pp=(r.assets||[]).find(x=>x.name==='PREVIA_CANDIDATO.html'&&Number.isSafeInteger(x.id));if(pp)result._previewAssetId=pp.id;
   if(publicacaoDaMissao(result))throw Error('Esta missão já foi publicada e verificada. Consulte o histórico.');
-  if(result.checkpoint!==h.checkpoint||(result.estado!=='aguardando_revisao'&&result.previa_opcoes?.tipo!=='opcoes_de_regra_isoladas'))throw Error('Revisão divergente.');
+  if(result.checkpoint!==h.checkpoint||(result.estado!=='aguardando_revisao'&&result.previa_opcoes?.tipo!=='opcoes_de_regra_isoladas'&&result.feedback_opcoes?.schema!=='jl-feedback-opcoes-verificado-v1'))throw Error('Revisão divergente.');
   const revisaoConta=result.conta==='radar-regulatorio'?'organizacao':'pessoal';const identidade=revisaoConta==='organizacao'?{nome:result.repositorio,id:result.repositorio_id}:null;assertResultAccount(result,revisaoConta,identidade);if(ghAccount!==revisaoConta)switchAccount(revisaoConta);ghRequestAccount=revisaoConta;ghRequestProject=identidade;
   if(result.previa_opcoes?.tipo==='opcoes_de_regra_isoladas'&&(!ghTree||ghTree.repositorio!==result.repositorio||ghTree.commit!==result.commit_original)){ghTree={repositorio:result.repositorio,commit:result.commit_original,arquivos:[],automelhoria:false,conta:result.conta,conta_id:result.conta_id,repositorio_id:result.repositorio_id};}
   ghRender(result,tag);openGuide('jlReviewPanel');
@@ -641,6 +641,7 @@ async function dispatch(op){
  await check();if(requestId&&!timer)timer=setInterval(check,10000);
 }
 function resetRepoPanel(){
+ if($id('jlNextStep')){$id('jlNextStep').hidden=true;$id('jlNextStep').replaceChildren();}
  $id('jlProjectSummary').hidden=true;
  for(const id of ['jlRepoSelect','jlRepoFile']){$id(id).replaceChildren(el('option',id==='jlRepoSelect'?'Liste os repositórios':'Selecione um projeto'));$id(id).firstChild.value='';}
  txt('jlRepoInfo','Nenhum projeto inspecionado.');txt('jlRepoFileInfo','Nenhum arquivo selecionado.');txt('jlRepoRun','Nenhuma operação solicitada.');txt('jlRepoState','Aguardando conexão');txt('jlRepoMessage','');editResult=null;txt('jlEditInfo','Aguardando o resultado. As opções de teste aparecerão quando houver um candidato.');txt('jlEditDiff','');clear('jlEditDownload');$id('jlEditReport').value='';
@@ -738,6 +739,16 @@ function validarFeedbackOpcoes(r,p){
  const seen=new Set();
  return p.decisoes.every(d=>{const c=z.cenarios.find(c=>c.id===d.cenario);if(!c||seen.has(d.cenario)||typeof d.observacao!=='string'||d.observacao.length>500||!(d.opcao==='nenhuma'||c.opcoes.some(o=>o.id===d.opcao)))return false;seen.add(d.cenario);return true;});
 }
+function montarResumoCuradoria(plan,el){
+ const c=plan?.curadoria,box=el('div','');if(!c||!Number.isSafeInteger(c.total_origem)||!Number.isSafeInteger(c.total_apresentados)||c.total_apresentados!==plan.cenarios.length||c.total_origem<c.total_apresentados)return box;
+ box.className='jl-option-curadoria';
+ box.append(el('p',c.total_apresentados+' situações de decisão distintas, selecionadas entre '+c.total_origem+' variações. As demais continuam no relatório técnico, sem exigir a mesma decisão repetida.'));
+ if(Number.isSafeInteger(c.distintos_nao_apresentados)&&c.distintos_nao_apresentados>0)box.append(el('p',c.distintos_nao_apresentados+' decisões distintas adicionais não exibidas nesta rodada de revisão; permanecem pendentes no relatório.'));
+ box.append(el('p',String(c.regressoes_total)+' expectativas anteriores mantidas como controles: nenhuma pode ser descartada automaticamente.'));
+ const guards=Array.isArray(c.regressoes_preservadas)?c.regressoes_preservadas:[];
+ if(guards.length){const details=el('details','');details.append(el('summary','Controles de preservação (sem voto)'));for(const g of guards.slice(0,12)){details.append(el('p',String(g.campo)+' = '+String(g.esperado)+' · '+String(g.arquivo||g.arquivo_modelo)+(g.linha?' linha '+g.linha:'')+' · todas as hipóteses mantêm a expectativa na projeção. Teste integral ainda obrigatório.'));}box.append(details);}
+ return box;
+}
 function montarQuadroOpcoes(cenarios,el){
  const eligible=[],rows=[],rounds=[];
  for(const [i,c] of cenarios.entries()){
@@ -771,6 +782,11 @@ function montarQuadroOpcoes(cenarios,el){
    title.append(el('strong','Cenário '+(i+1)));
    const inputsText=g.visual?g.cols.filter(x=>Object.prototype.hasOwnProperty.call(c.entradas||{},x.campo)&&Number(c.entradas[x.campo])>0).map(x=>x.rotulo.replace(/\s*\(cx\)$/,'')+': '+fmt(c.entradas[x.campo])).join(' · '):desc(c.entradas);
    if(inputsText)title.append(el('span',' — '+inputsText));
+   if(c.curadoria&&Array.isArray(c.curadoria.fontes_ativas)){
+    const ls=c.curadoria.fontes_ativas.map(k=>g.cols.find(x=>x.campo===k)?.rotulo?.replace(/\s*\(cx\)$/,'')||k);
+    title.append(el('small',' • O que está em avaliação: '+ls.join(' + ')+'; demais fontes ausentes.'));
+    if(c.curadoria.quantidade_equivalentes>1)title.append(el('small',' • '+c.curadoria.quantidade_equivalentes+' variações representadas por este cenário.'));
+   }
    if(g.visual)title.append(el('small',' • '+(v.saldo_tipo==='teste_existente'?'Saldo do teste':'Saldo simulado')+': '+fmt(v.saldo)));
    if(c.evidencia_existente){const e=c.evidencia_existente;const w=el('small',' • Regra anterior: '+fmt(e.esperado)+' em '+String(e.campo||'').slice(0,60));w.className='jl-option-warning';title.append(w);}
    heading.append(title);body.append(heading);
@@ -829,9 +845,9 @@ function mostrarOpcoesPrivadas(r,tag){
  const p=r?.previa_opcoes;
  if(p?.tipo!=='opcoes_de_regra_isoladas'||p.arquivo!=='PREVIA_OPCOES.html'||p.publicacao!==false||p.aplicacao!==false||! /^[a-f0-9]{64}$/.test(p.sha256||'')||! /^[a-f0-9]{64}$/.test(p.plano_sha256||'')||! /^jl-estado-cp-[0-9]+-[a-f0-9-]{36}$/.test(tag)||!Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>2*1024*1024||!Array.isArray(p.plano?.cenarios)||p.plano.cenarios.length<1||p.plano.cenarios.length>12)return false;
  const box=$id('jlEditDownload');const panel=el('section','');panel.className='jl-option-panel';
- panel.append(el('h3','Avaliação de alternativas'),el('p','Compare três cenários por rodada. Use Próximos 3 cenários para continuar; suas escolhas permanecem marcadas. Escolha uma opção por cenário, rejeite todas ou deixe para depois. Diferenças da regra atual aparecem destacadas. Registre as decisões aqui; sem alterar ou publicar código.'));
+ panel.append(el('h3','Avaliação de alternativas'),el('p','Compare situações distintas, até três por rodada. Use Próximos 3 cenários para continuar; suas escolhas permanecem marcadas. Escolha uma opção por cenário, rejeite todas ou deixe para depois. Diferenças da regra atual aparecem destacadas. Registre as decisões aqui; sem alterar ou publicar código.'));
  const count=el('p','0 de '+p.plano.cenarios.length+' cenários avaliados');const btn=el('button','Registrar decisões no JL');btn.type='button';btn.className='primary';btn.disabled=true;const msg=el('p','');
- const quadro=montarQuadroOpcoes(p.plano.cenarios,el),rows=quadro.rows;panel.append(quadro.root);
+ const quadro=montarQuadroOpcoes(p.plano.cenarios,el),rows=quadro.rows;panel.append(montarResumoCuradoria(p.plano,el),quadro.root);
  const payload=()=>({schema:'jl-feedback-opcoes-v1',repo:r.repositorio,commit:r.commit_original,solicitacao_origem:r.solicitacao,plano_sha256:p.plano_sha256,decisoes:rows.flatMap(({c,inputs,obs})=>{const k=inputs.find(x=>x.checked);return k&&k.value!=='adiar'?[{cenario:c.id,opcao:k.value,observacao:obs.value.trim()}]:[];})});
  const update=()=>{const d=payload();count.textContent=d.decisoes.length+' de '+rows.length+' cenários avaliados';btn.disabled=!validarFeedbackOpcoes(r,d);};
  quadro.root.addEventListener('change',update);quadro.root.addEventListener('input',update);
@@ -847,6 +863,37 @@ function mostrarOpcoesPrivadas(r,tag){
  panel.append(count,btn,msg);
  const offline=el('details','');offline.append(el('summary','Opção offline (não obrigatória)'));const a=el('a','Baixar arquivo temporário ↗');a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/PREVIA_OPCOES.html';a.target='_blank';a.rel='noopener noreferrer';offline.append(a,el('p','Você pode importar as decisões feitas fora do JL.'));const file=el('input','');file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Carregar decisões sobre as alternativas');offline.append(file);const fileBtn=el('button','Registrar relatório externo');fileBtn.type='button';fileBtn.disabled=true;offline.append(fileBtn);let imported=null;file.addEventListener('change',async()=>{imported=null;fileBtn.disabled=true;const f=file.files?.[0];if(!f||f.size>12000){msg.textContent='Selecione um relatório de decisões válido.';return;}try{const d=JSON.parse(await f.text());if(!validarFeedbackOpcoes(r,d))throw Error('As decisões são de outra versão ou missão.');imported=d;fileBtn.disabled=false;msg.textContent=d.decisoes.length+' cenário(s) prontos para registrar.';}catch(e){msg.textContent=e.message||'Relatório inválido.';}});fileBtn.addEventListener('click',()=>submit(imported));panel.append(offline);box.append(panel);update();return true;
 }
+
+function mostrarContinuidade(r,tag){
+ const box=$id('jlNextStep'),fb=r.feedback_opcoes;
+ if(!box||fb?.schema!=='jl-feedback-opcoes-verificado-v1'||fb.publicacao!==false||fb.alterou_projeto!==false||!Array.isArray(fb.decisoes)||!fb.decisoes.length)return false;
+ box.hidden=false;box.replaceChildren(el('h3','Decisões registradas · CP'+r.checkpoint),el('p',fb.decisoes.length+' decisões guardadas. Você não precisa responder novamente. Nenhuma alteração foi aplicada.'));
+ const c=r.continuidade_feedback;
+ if(c?.schema==='jl-continuidade-feedback-v1'&&c.publicacao===false&&c.candidato_preparado===false&&c.decisoes_registradas===fb.decisoes.length){
+  const text=c.estado==='resguardar_regressoes'?'O JL encontrou conflitos com testes anteriores. Precisa buscar uma hipótese que preserve o comportamento já aprovado.':c.estado==='buscar_alternativas'?'O JL precisa buscar uma alternativa coerente com as decisões.':'As expectativas são compatíveis com pelo menos uma estratégia projetada. Ainda falta gerar e testar um candidato funcional.';
+  box.append(el('strong','Próximo passo: preparar e validar uma correção'),el('p',text),el('p','A análise foi concluída. Nenhum candidato funcional foi gerado; publicação indisponível.'));
+  const d=el('details','');d.append(el('summary','Ver evidências que devem ser preservadas'));
+  for(const g of c.grupos||[]){d.append(el('p',g.arquivo+' · '+g.confirmadas+' expectativas confirmadas'));for(const strategy of g.estrategias||[]){d.append(el('strong',strategy.testes_conflitantes+' testes anteriores precisam ser preservados'));for(const x of strategy.conflitos||[])d.append(el('p',String(x.arquivo||g.arquivo)+(x.linha?' · linha '+x.linha:'')+' · esperado '+JSON.stringify(x.esperado)+' · hipótese '+JSON.stringify(x.resultado)));}}
+  const b=el('button','Revisar evidências e conflitos');b.type='button';b.className='primary';b.addEventListener('click',()=>{d.open=true;d.scrollIntoView?.({block:'nearest'});});box.append(b,d);
+  return true;
+ }
+ box.append(el('strong','Próximo passo: analisar as decisões e os testes anteriores'),el('p','O JL verificará a mesma revisão do projeto e buscará quais estratégias são coerentes com suas escolhas, sem descartar regras anteriores.'));
+ const b=el('button','Continuar para análise da correção');b.type='button';b.className='primary';b.dataset.jlReopen='true';const status=el('p','');box.append(b,status);
+ b.addEventListener('click',async()=>{
+  if(ghRequest||ghBusy||busy||!key||!data)return;
+  if(!uuid(r.solicitacao)||!Number.isSafeInteger(r.checkpoint)||! /^[a-f0-9]{64}$/.test(r.checkpoint_sha256||'')||tag!=='jl-estado-cp-'+r.checkpoint+'-'+r.solicitacao||ownerOf(r)!==expectedOwner(ghAccount)||typeof r.pedido?.objetivo!=='string'||typeof r.pedido?.criterios!=='string'){status.textContent='Identidade da missão não confirmada. Reabra o checkpoint no histórico.';return;}
+  if(!await central('Continuar missão privada','Analisar as decisões já registradas, conferindo a mesma revisão e os testes anteriores. Sem Groq, sem alterar e sem publicar o projeto.',{confirm:true,action:'Continuar'}))return;
+  ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
+  b.disabled=true;
+  return ghDispatch('propor',{repositorio:r.repositorio,commit:r.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:r.pedido.objetivo,criterios:r.pedido.criterios,modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO',release:tag,aprovacao:r.checkpoint_sha256,relatorio:JSON.stringify({schema:'jl-continuar-feedback-v1',solicitacao_origem:r.solicitacao,checkpoint_sha256:r.checkpoint_sha256})});
+ });
+ return true;
+}
+function mostrarEtapaCandidato(r){
+ const box=$id('jlNextStep');if(!box)return;box.hidden=false;box.replaceChildren(el('h3','Próximo passo: testar a versão temporária'),el('p','Abra o sistema candidato, registre cada resultado. Se algo não funcionar, solicite correção. Se tudo estiver aprovado, o JL libera a aplicação em teste.'));
+ const b=el('button','Ir para os testes');b.type='button';b.className='primary';b.addEventListener('click',()=>openGuide('jlTrialArea'));box.append(b);
+}
+
 function ghRender(result,tag){
  assertResultAccount(result,ghRequestAccount);
  if(ghOperation==='propor'){
@@ -859,7 +906,7 @@ function ghRender(result,tag){
  const contratoDescoberto=resumoContratoDescoberto(analysis?.contrato_descoberto);
  if(contratoDescoberto)txt('jlPlanEvidence',($id('jlPlanEvidence')?.textContent||'')+contratoDescoberto);
  const contrastes=resumoCenariosContrastantes(analysis?.cenarios_contrastantes);
- if(contrastes)txt('jlPlanEvidence',($id('jlPlanEvidence')?.textContent||'')+contrastes);
+ if(contrastes&&!result.feedback_opcoes)txt('jlPlanEvidence',($id('jlPlanEvidence')?.textContent||'')+contrastes);
  const ctx=result.contexto_modelo;
  if(ctx&&['fontes_integrais','unidades_estruturais'].includes(ctx.estrategia)&&Array.isArray(ctx.arquivos)&&ctx.arquivos.length>=2&&ctx.arquivos.length<=4&&Number.isSafeInteger(ctx.bytes_envelope)&&ctx.bytes_envelope>0&&ctx.bytes_envelope<=33000){
   const integrals=ctx.arquivos.filter(x=>x.integral===true).length;
@@ -870,11 +917,11 @@ function ghRender(result,tag){
   txt('jlPlanEvidence',old+' Contexto da missão: '+integrals+' arquivo(s) integral(is), '+units+' unidades documentadas. '+ctx.bytes_envelope+' bytes no orçamento.'+budget+lessons+' Seleção de contexto não significa correção aprovada.');
  }
  const aut=result.autonomia_local;
- if(aut&&aut.modelo===false&&aut.groq===false&&Number.isSafeInteger(aut.alternativas_avaliadas)&&aut.alternativas_avaliadas>=0){
+ if(!result.feedback_opcoes&&aut&&aut.modelo===false&&aut.groq===false&&Number.isSafeInteger(aut.alternativas_avaliadas)&&aut.alternativas_avaliadas>=0){
   const old=$id('jlPlanEvidence')?.textContent||'';
   txt('jlPlanEvidence',old+' Busca local sem Groq: '+aut.alternativas_avaliadas+' alternativas avaliadas. '+(aut.estado==='hipotese_validada_nos_casos'?'Hipótese numérica validada nos casos, projeto ainda não homologado.':'Bloqueio: '+String(aut.motivo||'evidência insuficiente')+'. Nenhuma chamada a modelo.')+resumoReparoEstrutural(aut.reparo_estrutural)+resumoEquivalenciaPedido(aut.equivalencia_pedido));
  }
- const detail=result.estado==='aguardando_revisao'?'Candidato isolado. Sintaxe verificada; aguarda testes operacionais.'+(Array.isArray(result.arquivos_alterados)?' '+result.arquivos_alterados.length+' arquivo(s) em um único candidato.':''):('Bloqueio: '+(result.bloqueio||result.diagnostico||'consulte o resultado privado'));
+ const detail=result.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'?'Decisões registradas · homologação pendente':result.estado==='aguardando_revisao'?'Candidato isolado. Sintaxe verificada; aguarda testes operacionais.'+(Array.isArray(result.arquivos_alterados)?' '+result.arquivos_alterados.length+' arquivo(s) em um único candidato.':''):('Bloqueio: '+(result.bloqueio||result.diagnostico||'consulte o resultado privado'));
   const f=result.validacao_funcional;let functional='';
   if(f&&typeof f==='object'){
    if(['aprovada','reprovada'].includes(f.estado)){
@@ -901,8 +948,8 @@ function ghRender(result,tag){
   if(result.estado==='aguardando_revisao'&&result.sintaxe_validada===true&&/^[a-f0-9]{64}$/.test(result.aprovacao_sha256||'')&&/^[a-f0-9]{64}$/.test(result.restore_sha256||'')&&/^[a-f0-9]{64}$/.test(result.teste_zip_sha256||'')){
    editResult={...result,tag};txt('jlEditDiff',String(result.diff_preview||'').slice(0,12000));
    const a=el('a','Baixar testes · checkpoint '+result.checkpoint+' · '+result.solicitacao.slice(0,8)+' ↗');const assetName=result._assetName||'TESTE_CANDIDATO.zip';a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/'+encodeURIComponent(assetName);a.target='_blank';a.rel='noopener noreferrer';$id('jlEditDownload').append(a);
-   txt('jlRepoMessage',result.repositorio?.toLowerCase()==='radar-regulatorio'?'Proposta pronta para teste. Este projeto possui publicação seletiva por outra etapa.':'Proposta pronta, aguardando validação de Marina.');void prepareTrial(editResult);
-  }else if(result.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'){txt('jlRepoMessage','Aprendizado registrado no checkpoint. Nenhuma correção aplicada.');}else if(mostrarOpcoesPrivadas(result,tag)){txt('jlRepoMessage','Alternativas prontas para avaliação. Projeto preservado.');}else txt('jlRepoMessage','Jean Luc preservou o projeto. Consulte o diagnóstico.');
+   txt('jlRepoMessage',result.repositorio?.toLowerCase()==='radar-regulatorio'?'Proposta pronta para teste. Este projeto possui publicação seletiva por outra etapa.':'Proposta pronta, aguardando validação de Marina.');mostrarEtapaCandidato(editResult);void prepareTrial(editResult);
+  }else if(result.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'){if($id('jlDiscoveredRules'))$id('jlDiscoveredRules').open=false;txt('jlRepoMessage','Aprendizado registrado no checkpoint. Nenhuma correção aplicada.');mostrarContinuidade(result,tag);}else if(mostrarOpcoesPrivadas(result,tag)){txt('jlRepoMessage','Alternativas prontas para avaliação. Projeto preservado.');}else txt('jlRepoMessage','Jean Luc preservou o projeto. Consulte o diagnóstico.');
   const fullReport=result.relatorio_completo;
   if(fullReport?.arquivo==='RESULTADO_COMPLETO.json'&&/^[a-f0-9]{64}$/.test(fullReport.sha256||'')&&Number.isSafeInteger(fullReport.bytes)&&fullReport.bytes>0&&fullReport.bytes<=4*1024*1024&&/^jl-estado-cp-[0-9]+-[a-f0-9-]{36}$/.test(tag)){
    const a=el('a','Relatório técnico completo (opcional) ↗');a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/RESULTADO_COMPLETO.json';a.target='_blank';a.rel='noopener noreferrer';$id('jlEditDownload').append(a);
@@ -920,7 +967,7 @@ function ghRender(result,tag){
   txt('jlRepoInfo',expectedOwner(ghAccount)+'/'+result.repositorio+' · '+result.ramo+' · commit '+result.commit.slice(0,12)+' · '+result.total_elegiveis+' arquivo(s) elegível(is)'+(result.incompleto?' (listagem parcial)':''));
  }else if(result.operacao==='ler'){
   txt('jlRepoFileInfo',result.arquivo+' · '+result.linhas+' linhas · '+result.bytes+' bytes · SHA verificado: '+result.sha256.slice(0,12)+'. Código lido pelo núcleo sem copiar sua íntegra para o catálogo.');
- }else if(result.operacao==='aplicar'){if(result.aplicado_em_main!==false||result.testes_operacionais_aprovados!==true||! /^[a-f0-9]{40}$/.test(result.commit||''))throw Error('Resultado de aplicação divergente.');editResult=null;txt('jlEditInfo','Candidato aplicado em '+result.ramo_candidato+' · commit '+result.commit+'. Main e publicação preservados.'+(result.guarda_manifesto_verificada===true?' Manifesto, arquivos, restauração e testes conferidos pelo núcleo.':''));clear('jlEditDownload');}else if(result.operacao==='criar'&&result.criado===true&&typeof result.privado==='boolean'&&result.publicado===false){
+ }else if(result.operacao==='aplicar'){if(result.aplicado_em_main!==false||result.testes_operacionais_aprovados!==true||! /^[a-f0-9]{40}$/.test(result.commit||''))throw Error('Resultado de aplicação divergente.');editResult=null;txt('jlEditInfo','Candidato aplicado em '+result.ramo_candidato+' · commit '+result.commit+'. Main e publicação preservados.'+(result.guarda_manifesto_verificada===true?' Manifesto, arquivos, restauração e testes conferidos pelo núcleo.':''));clear('jlEditDownload');const next=$id('jlNextStep');if(next){next.hidden=false;next.replaceChildren(el('h3','Aplicação em teste concluída'),el('p','A versão candidata foi gravada separadamente. A publicação definitiva requer um procedimento verificado e autorização específica.'));const a=el('a','Conferir versão candidata ↗');a.href='https://github.com/'+expectedOwner(ghAccount)+'/'+encodeURIComponent(result.repositorio)+'/tree/'+result.commit;a.target='_blank';a.rel='noopener noreferrer';next.append(a,el('p','A publicação automática de candidatos GitHub ainda não está homologada para este fluxo.'));}}else if(result.operacao==='criar'&&result.criado===true&&typeof result.privado==='boolean'&&result.publicado===false){
   const div=$id('jlRepoRun');div.replaceChildren(el('strong','Repositório '+(result.privado?'privado':'público')+' criado: '+result.repositorio),el('p','Autorize o novo projeto na instalação da GitHub App e atualize a lista.'));
   const a=el('a','Abrir repositório ↗');a.href='https://github.com/marinamartinsquimica-beep/'+encodeURIComponent(result.repositorio);a.target='_blank';a.rel='noopener noreferrer';div.append(a);
  }
@@ -952,7 +999,7 @@ async function ghCheck(){
   }else {const release=await api('/repos/'+REPO+'/releases/tags/jl-github-'+ghRequest);tag=release.tag_name;result=JSON.parse(release.body);}
   ghRender(result,tag);
   const op=ghOperation;let state='Finalizado',message=(OP_LABEL[op]||'Operação')+' concluída. Resultado privado verificado.';
-  if(op==='propor'){state=editResult?'Revisão pendente':result.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'?'Aprendizado registrado':result.previa_opcoes?.tipo==='opcoes_de_regra_isoladas'?'Opções para revisar':'Bloqueado';message=editResult?'Candidato preparado. Confira os testes e o ponto de restauração antes de autorizar.':state==='Opções para revisar'?'Compare as alternativas no arquivo temporário e registre suas decisões.':state==='Aprendizado registrado'?'Decisões guardadas; homologação de um candidato ainda pendente.':'Nenhuma alteração preparada. Veja o diagnóstico da análise; o projeto original foi preservado.';}
+  if(op==='propor'){state=editResult?'Revisão pendente':result.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'?'Aprendizado registrado':result.previa_opcoes?.tipo==='opcoes_de_regra_isoladas'?'Opções para revisar':'Bloqueado';message=editResult?'Candidato preparado. Confira os testes e o ponto de restauração antes de autorizar.':state==='Opções para revisar'?'Compare as alternativas no arquivo temporário e registre suas decisões.':state==='Aprendizado registrado'?'Decisões guardadas. Use o botão da próxima etapa para continuar; nenhuma publicação foi solicitada.':'Nenhuma alteração preparada. Veja o diagnóstico da análise; o projeto original foi preservado.';}
   if(op==='aplicar')message='Alteração aplicada somente em ramo candidato. Main e publicação preservados.';
   finishGithub(r,state,result.checkpoint,message);
  }catch(e){txt('jlRepoMessage',e.message||'Operação indisponível.');progress(ghOperation,'Aguardando confirmação do resultado','Última consulta: '+new Date().toLocaleTimeString('pt-BR')+' · '+(e.message||'Falha transitória'),'Consultando');}
