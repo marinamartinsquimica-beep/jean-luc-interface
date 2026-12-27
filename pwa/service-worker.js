@@ -1,7 +1,7 @@
 // MARINA MARTINS COSTA — 2026 | cache exclusivamente da interface.
-const VERSION='jean-luc-ui-0.12.20-rev21g';
+const VERSION='jean-luc-ui-0.12.21-rev21h';
 const ROOT=new URL('./',self.location.href);
-const FILES=['./','preview-host.html','preview-host.html?v=0.12.20-rev21g','index.html','manifest.webmanifest','app.js','projects.js','projects.js?v=0.11','pwa.js','pwa.js?v=0.12.20','regras-permanentes.js','regras-permanentes.js?v=0.12.20','conexao.js','conexao.js?v=0.12.20-rev21g','extensoes.json','extensoes.json?v=0.12.20','local-core.js','local-core.js?v=0.12.20','local-ui.js','local-ui.js?v=0.12.20','local-publish.js','local-publish.js?v=0.12.20','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
+const FILES=['./','preview-host.html','preview-host.html?v=0.12.21-rev21h','index.html','manifest.webmanifest','app.js','projects.js','projects.js?v=0.11','pwa.js','pwa.js?v=0.12.21','regras-permanentes.js','regras-permanentes.js?v=0.12.21','conexao.js','conexao.js?v=0.12.21-rev21h','extensoes.json','extensoes.json?v=0.12.21','local-core.js','local-core.js?v=0.12.21','local-ui.js','local-ui.js?v=0.12.21','local-publish.js','local-publish.js?v=0.12.21','assets/jean-luc.png','assets/icon-192.png','assets/icon-512.png'];
 const ALLOWED=new Set(FILES.map(p=>new URL(p,ROOT).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('jean-luc-ui-')&&k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

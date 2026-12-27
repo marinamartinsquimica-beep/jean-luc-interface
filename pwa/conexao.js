@@ -24,7 +24,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='93b333df52af4a231b2b6d389539f79917e18f1c59906b2e181aa31928dc729e';
+const operationalSha256='a6b58fba299d8c3aeca9e5ac3bbfa2d4632e1bc1edb4950962401ab2d3f85420';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -271,7 +271,7 @@ function iniciarHostPrevia(frame,spec,onReady,onError){
   }else if(d?.type==='jl-preview-host-error'&&d.nonce===nonce){onError('O ambiente de teste não conseguiu iniciar.');}
  };
  window.addEventListener('message',b.listener);
- frame.src=new URL('preview-host.html?v=0.12.20-rev21g',location.href).href;
+ frame.src=new URL('preview-host.html?v=0.12.21-rev21h',location.href).href;
  setTimeout(()=>{if(previewHostBridge===b&&!b.ready)onError(b.started?'O sistema temporário não confirmou que seus scripts iniciaram.':'O ambiente isolado não carregou. Atualize o JL antes de tentar novamente.');},20000);
 }
 // The native file picker belongs to JL, not the restricted preview frame.
@@ -281,7 +281,7 @@ let previewHostBridge=null;
 function encerrarEntradaLocal(){
  const host=previewHostBridge;previewHostBridge=null;if(host)window.removeEventListener('message',host.listener);
  const b=previewFileBridge;previewFileBridge=null;
- if(b){window.removeEventListener('message',b.listener);b.inputs.forEach(x=>x.input.value='');}
+ if(b){window.removeEventListener('message',b.listener);b.inputs.forEach(x=>{x.files=[];x.input.value='';});}
  const panel=$id('jlPreviewFiles');if(panel){panel.replaceChildren();panel.hidden=true;}
 }
 function receptorArquivosLocais(config){
@@ -305,6 +305,7 @@ function receptorArquivosLocais(config){
   }catch(e){send('jl-local-files-result',{seq:next.seq,count:0,ok:false});}
   finally{running=false;if(pending)void apply();}
  }
+ window.addEventListener('jl-scenarios-mode',()=>send('jl-local-files-reset'));
  window.addEventListener('message',event=>{
   const d=event.data;
   if(event.source!==parent||!d||d.type!=='jl-local-files-set'||d.nonce!==config.nonce||!Number.isSafeInteger(d.seq)||!safe(d.entries))return;
@@ -330,35 +331,75 @@ function prepararEntradaLocal(html){
   const accept=String(node.getAttribute('accept')||'').slice(0,200);
   fields.push({id,title,accept,multiple:node.hasAttribute('multiple')});
  }
+ // Hide only duplicate file controls in the preview. The candidate's original
+ // input elements stay alive and receive the exact same change events.
+ for(const node of nodes){
+  const labels=Array.from(target.querySelectorAll('label')).filter(x=>x.getAttribute('for')===node.id||x.contains(node));
+  for(const label of labels){label.removeAttribute('for');label.style.setProperty('display','none','important');}
+  const box=node.parentElement;
+  if(box&&['DIV','LABEL','P','SPAN'].includes(box.tagName)&&box.querySelectorAll('input,button,select,textarea,a').length===1&&Array.from(box.children).every(x=>['LABEL','SMALL','SPAN','P','INPUT'].includes(x.tagName)))box.style.setProperty('display','none','important');
+  node.style.setProperty('display','none','important');node.tabIndex=-1;
+ }
  const config={nonce:crypto.randomUUID(),fields,maxFile:128*1024*1024,maxTotal:256*1024*1024};
  const script=target.createElement('script');
  script.textContent='('+receptorArquivosLocais.toString()+')('+JSON.stringify(config).replace(/</g,String.fromCharCode(92)+'u003c')+');';target.body.append(script);
  return {html:'<!doctype html>'+target.documentElement.outerHTML,fields,config};
 }
+// Browse without the OS custom-extension filter; validate the original
+// candidate's accepted formats ourselves, including drag-and-drop.
+function formatoEntradaPermitido(file,accept){
+ const tokens=String(accept||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);
+ if(!tokens.length)return true;
+ const name=String(file.name||'').toLowerCase(),type=String(file.type||'').toLowerCase();
+ return tokens.some(t=>t.startsWith('.')?name.endsWith(t):t.endsWith('/*')?type.startsWith(t.slice(0,-1)):type===t);
+}
 function ativarEntradaLocal(frame,spec){
  const panel=$id('jlPreviewFiles');if(!panel||!spec.fields.length)return;
- panel.hidden=false;panel.replaceChildren(el('strong','Carregar meus arquivos no teste'));
+ panel.hidden=false;panel.replaceChildren(el('strong','Carregar minhas planilhas no teste'));
  const options=el('div','');options.className='jl-preview-file-grid';const status=el('p','Aguardando o sistema temporário…');status.setAttribute('role','status');
- const inputs=spec.fields.map((field,i)=>{const row=el('label','');row.className='jl-preview-file';const input=el('input','');input.type='file';input.accept=field.accept;input.multiple=field.multiple;input.disabled=true;input.id='jlPreviewLocalFile'+i;row.append(el('span',field.title),input);options.append(row);return {field,input};});
+ const hint=el('p','Escolha ou arraste o arquivo para o campo correspondente. Se o Windows não permitir abrir um arquivo que está só na nuvem, disponibilize-o no dispositivo primeiro. Nenhum arquivo será enviado ao GitHub.');hint.className='hint';
+ const inputs=spec.fields.map((field,i)=>{
+  const row=el('div','');row.className='jl-preview-file';const label=el('label',field.title);label.setAttribute('for','jlPreviewLocalFile'+i);
+  const input=el('input','');input.type='file';input.multiple=field.multiple;input.disabled=true;input.id='jlPreviewLocalFile'+i;
+  const fileName=el('small','Nenhum arquivo escolhido');fileName.className='jl-file-names';const drop=el('div','ou arraste aqui');drop.className='jl-file-drop';
+  row.append(label,input,drop,fileName);options.append(row);return {field,input,row,drop,fileName,files:[]};
+ });
  const b={frame,inputs,ready:false,seq:0,ack:0,listener:null};previewFileBridge=b;
- const transfer=()=>{
+ function readWithLimit(f){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('tempo de leitura excedido')),30000);f.arrayBuffer().then(bytes=>{clearTimeout(timer);if(bytes.byteLength!==f.size)reject(Error('tamanho divergente'));else resolve(new File([bytes],f.name,{type:f.type,lastModified:f.lastModified}));},e=>{clearTimeout(timer);reject(e);});});}
+ const transfer=async()=>{
   if(previewFileBridge!==b||!b.ready||!frame.contentWindow)return;
-  const entries=inputs.map(({field,input})=>({id:field.id,files:Array.from(input.files||[])}));
+  const seq=++b.seq;const entries=inputs.map(({field,files})=>({id:field.id,files:[...files]}));
   if(entries.reduce((n,x)=>n+x.files.reduce((a,f)=>a+f.size,0),0)>spec.config.maxTotal||entries.some(x=>x.files.length>20||x.files.some(f=>f.size>spec.config.maxFile))){status.textContent='Arquivos acima do limite do teste (128 MB por arquivo, 256 MB no conjunto).';return;}
-  const seq=++b.seq;status.textContent='Carregando arquivos no sistema…';
-  try{frame.contentWindow.postMessage({type:'jl-local-files-set',nonce:spec.config.nonce,seq,entries},'*');}
-  catch{status.textContent='Não foi possível carregar os arquivos. Tente selecionar novamente.';}
-  setTimeout(()=>{if(previewFileBridge===b&&b.ack<seq&&b.seq===seq)status.textContent='O sistema ainda não confirmou os arquivos. Feche e reabra a prévia se necessário.'},12000);
+  status.textContent='Lendo os arquivos selecionados no dispositivo…';
+  try{
+   const local=await Promise.all(entries.map(async entry=>({id:entry.id,files:await Promise.all(entry.files.map(readWithLimit))})));
+   if(previewFileBridge!==b||b.seq!==seq||!b.ready)return;
+   status.textContent='Carregando arquivos no sistema…';
+   frame.contentWindow.postMessage({type:'jl-local-files-set',nonce:spec.config.nonce,seq,entries:local},'*');
+  }catch(e){if(previewFileBridge===b&&b.seq===seq)status.textContent='Não foi possível ler o arquivo. Se estiver no OneDrive, escolha Sempre manter neste dispositivo ou copie para Downloads. Nada foi enviado.';return;}
+  setTimeout(()=>{if(previewFileBridge===b&&b.ack<seq&&b.seq===seq)status.textContent='O sistema ainda não confirmou os arquivos. Verifique a seleção e tente novamente.'},12000);
  };
- for(const {input} of inputs)input.addEventListener('change',transfer);
+ function select(x,files){
+  if(previewFileBridge!==b||!b.ready||!files.length)return;
+  if(files.length>(x.field.multiple?20:1)){status.textContent='Selecione '+(x.field.multiple?'até 20 arquivos.':'um arquivo neste campo.');return;}
+  if(files.some(f=>!formatoEntradaPermitido(f,x.field.accept))){status.textContent='Formato não aceito em '+x.field.title+': '+(x.field.accept||'tipo de arquivo do projeto')+'.';x.input.value='';return;}
+  x.files=files;x.fileName.textContent=files.map(f=>f.name).join(', ');void transfer();
+ }
+ for(const x of inputs){
+  x.input.addEventListener('change',()=>select(x,Array.from(x.input.files||[])));
+  x.row.addEventListener('dragover',event=>{event.preventDefault();if(b.ready)x.drop.classList.add('jl-drag-over');});
+  x.row.addEventListener('dragleave',()=>x.drop.classList.remove('jl-drag-over'));
+  x.row.addEventListener('drop',event=>{event.preventDefault();x.drop.classList.remove('jl-drag-over');select(x,Array.from(event.dataTransfer?.files||[]));});
+ }
  b.listener=event=>{
   if(previewFileBridge!==b||event.source!==frame.contentWindow||event.origin!=='null'||event.data?.nonce!==spec.config.nonce)return;
   const d=event.data;
-  if(d.type==='jl-local-files-ready'){b.ready=true;inputs.forEach(x=>x.input.disabled=false);status.textContent='Selecione seus arquivos aqui. Eles ficam apenas nesta aba, sem upload ao GitHub.';}
+  if(d.type==='jl-local-files-ready'){b.ready=true;inputs.forEach(x=>x.input.disabled=false);status.textContent='Selecione ou arraste suas planilhas. Elas ficam somente neste dispositivo.';}
+  else if(d.type==='jl-local-files-reset'){++b.seq;inputs.forEach(x=>{x.files=[];x.input.value='';x.fileName.textContent='Nenhum arquivo escolhido';});status.textContent='Cenários fictícios ativos. Selecione suas planilhas para um novo teste.';}
   else if(d.type==='jl-local-files-result'&&d.seq===b.seq&&Number.isSafeInteger(d.count)){b.ack=d.seq;status.textContent=d.ok?d.count+' arquivo(s) carregado(s). Use o botão de cálculo/conferência no sistema abaixo.':'O sistema não recebeu os arquivos. Selecione novamente.';}
  };
  window.addEventListener('message',b.listener);
- panel.append(options,status);
+ panel.append(hint,options,status);
  setTimeout(()=>{if(previewFileBridge===b&&!b.ready)status.textContent='O sistema ainda não confirmou o carregamento. Feche e abra o teste novamente.'},15000);
 }
 function mostrarPreviaInterna(html,r=null,selection=null){
@@ -1140,10 +1181,10 @@ function executarFixtureNoSistema(payload){
  function merge(cases,k){const sets=cases.map(c=>c.sheets[k]).filter(Boolean);if(!sets.length)return null;if(sets.length===1)return sets[0];const m=new Map();for(const set of sets)for(const [name,rows] of set){if(!m.has(name))m.set(name,[rows[0],...rows.slice(1)]);else{const cur=m.get(name);if(JSON.stringify(cur[0])!==JSON.stringify(rows[0]))throw Error('Cabeçalhos de teste divergentes.');cur.push(...rows.slice(1));}}return [...m];}
  function updateNav(){
  nav.replaceChildren();const b=(label,on,disabled=false)=>{const x=E('button',label);x.type='button';x.className='secondary';x.disabled=disabled||busy;x.onclick=on;nav.append(x);};
- b('Cenários aprovados',()=>{ownFiles=false;current='aprovados';idx=0;void run()},current==='aprovados'&&!ownFiles);
- b('Usar minhas planilhas',()=>{for(const k of appIds)setFiles(k,null,'');state.textContent='Selecione suas planilhas nos campos originais e clique em Conferir.';line.textContent='Teste com suas próprias planilhas · processamento local';$('rom').scrollIntoView({block:'center'});});
+ b('Cenários aprovados',()=>{window.dispatchEvent(new Event('jl-scenarios-mode'));ownFiles=false;current='aprovados';idx=0;void run()},current==='aprovados'&&!ownFiles);
+ 
  const max=current==='aprovados'?Math.ceil(approved.length/3):regressions.length;
- b('← Anterior',()=>{idx--;void run()},idx===0);b('Próximo →',()=>{idx++;void run()},idx>=max-1);
+ b('← Anterior',()=>{idx--;void run()},idx===0||ownFiles);b('Próximo →',()=>{idx++;void run()},idx>=max-1||ownFiles);
  }
  const fields={sobreposicao:5,esperado:6,paripassu:7,falta:8};
  async function run(){
