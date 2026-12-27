@@ -24,7 +24,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='00c2ac72a783c7f080453ebe4c2d58d41dc5ad0dd16e0f025393e697f4fd7194';
+const operationalSha256='d97f4d9bfd709425bd34c0c06e00d1e83ceeac85eede6e940e29bb6a8c895dbe';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -132,7 +132,7 @@ async function prepareTrial(r){
    preview={kind:'static',html:p.html,limites:String(p.limites||'')};
   }else if(r.previa_projeto?.tipo==='arquivo_modular_isolado'){
    const p=r.previa_projeto;if(p.arquivo!=='PREVIA_CANDIDATO.html'||! /^[a-f0-9]{64}$/.test(p.sha256||'')||!Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>2*1024*1024||typeof r.tag!=='string'||!/^jl-estado-cp-[0-9]+-[a-f0-9-]{36}$/.test(r.tag))throw Error('Metadados da prévia modular divergentes.');
-   preview={kind:'asset',assetId:r._previewAssetId,url:'https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(r.tag)+'/PREVIA_CANDIDATO.html',limites:p.limites||'',sha256:p.sha256};
+   preview={kind:'asset',bytes:p.bytes,assetId:r._previewAssetId,url:'https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(r.tag)+'/PREVIA_CANDIDATO.html',limites:p.limites||'',sha256:p.sha256};
   }
   if(editResult!==r)return;
   trial={result:r,manifest:m,preview,aberta:false};area.classList.remove('hide');
@@ -349,18 +349,43 @@ function mostrarPreviaInterna(html,r=null,selection=null){
  if(r&&r.reconciliacao)html=montarPreviaComDados(html,r,selection||{tipo:'aprovados',indice:0});
  const spec=prepararEntradaLocal(html);const frame=montarFrameTemporario(dialog,spec.html);ativarEntradaLocal(frame,spec);if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
 }
+// A release asset can redirect to another host and fail inside Pages.
+// Retrieve the exact same bytes from a read-only, private, content-addressed Git object.
+async function lerPreviaPrivada(r){
+ const p=r?.previa_projeto,session=key;
+ if(!session||p?.tipo!=='arquivo_modular_isolado'||p.arquivo!=='PREVIA_CANDIDATO.html'||! /^[a-f0-9]{64}$/.test(p.sha256||'')||!Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>2*1024*1024)throw Error('Identidade do sistema temporário não confirmada.');
+ if(previewVerified?.hash===p.sha256&&previewVerified.request===r.solicitacao)return previewVerified.html;
+ let raw;
+ const prefix='/repos/'+REPO+'/git/';
+ try{
+  const tree=await api(prefix+'trees/jl-previa-'+p.sha256);
+  if(key!==session||tree?.truncated!==false||!Array.isArray(tree.tree))throw Error('Árvore da versão temporária divergente.');
+  const files=tree.tree.filter(x=>x.path==='PREVIA_CANDIDATO.html');
+  if(files.length!==1||files[0].type!=='blob'||files[0].size!==p.bytes||! /^[a-f0-9]{40}$/.test(files[0].sha||''))throw Error('Arquivo temporário não corresponde ao checkpoint.');
+  const sha=files[0].sha,blob=await api(prefix+'blobs/'+sha);
+  if(key!==session||blob?.sha!==sha||blob.encoding!=='base64'||blob.size!==p.bytes||typeof blob.content!=='string'||blob.content.length>3*1024*1024)throw Error('Conteúdo privado divergente.');
+  const b64=blob.content.replace(/\s/g,'');raw=Uint8Array.from(atob(b64),x=>x.charCodeAt(0));
+  const header=new TextEncoder().encode('blob '+raw.length+'\0'),bytes=new Uint8Array(header.length+raw.length);bytes.set(header);bytes.set(raw,header.length);
+  if(hexBytes(await crypto.subtle.digest('SHA-1',bytes))!==sha)throw Error('Integridade do objeto Git divergente.');
+ }catch(e){
+  // Historical checkpoints without the private mirror keep their ordinary
+  // asset route. Never hide a mismatched hash or security error with fallback.
+  if(!String(e.message).startsWith('GitHub respondeu 404'))throw e;
+  const id=r._previewAssetId;if(!Number.isSafeInteger(id)||id<=0)throw Error('Prévia privada ainda indisponível; reabra a missão.');
+  try{
+   const response=await fetch(API+'/repos/'+REPO+'/releases/assets/'+id,{headers:{Authorization:'Bearer '+session,Accept:'application/octet-stream'},credentials:'omit',cache:'no-store',redirect:'follow'});
+   if(!response.ok)throw Error('Ativo indisponível');raw=new Uint8Array(await response.arrayBuffer());
+  }catch{throw Error('Este checkpoint ainda não tem uma cópia privada para abertura interna. O projeto está preservado.');}
+ }
+ if(key!==session||raw.byteLength!==p.bytes||hexBytes(await crypto.subtle.digest('SHA-256',raw))!==p.sha256)throw Error('O HTML temporário diverge do checkpoint.');
+ const html=new TextDecoder('utf-8',{fatal:true}).decode(raw);previewVerified={id:r._previewAssetId,hash:p.sha256,request:r.solicitacao,html};return html;
+}
 async function openTrialPreview(){
  if(!trial?.preview||editResult!==trial.result)return;const r=trial.result;
  try{
   $id('jlOpenPreview').disabled=true;let html;
   if(trial.preview.kind==='asset'){
-   const id=trial.preview.assetId;if(!Number.isSafeInteger(id)||id<=0)throw Error('Arquivo de teste privado ainda indisponível na página.');
-   // The GitHub API is the only credential destination. No token is passed
-   // into the iframe. Browser strips Authorization on cross-origin redirect.
-   const response=await fetch(API+'/repos/'+REPO+'/releases/assets/'+id,{headers:{Authorization:'Bearer '+key,Accept:'application/octet-stream'},credentials:'omit',cache:'no-store',redirect:'follow'});
-   if(!response.ok)throw Error('Não foi possível abrir o arquivo privado na página.');
-   const raw=await response.arrayBuffer();if(raw.byteLength>2*1024*1024||hexBytes(await crypto.subtle.digest('SHA-256',raw))!==trial.preview.sha256)throw Error('O arquivo temporário não passou na conferência de integridade.');
-   html=new TextDecoder('utf-8',{fatal:true}).decode(raw);
+   txt('jlTrialResult','Abrindo a versão temporária dentro do Jean Luc…');html=await lerPreviaPrivada(r);
   }else if(trial.preview.kind==='static'){html=trial.preview.html;}
   else{
    txt('jlTrialResult','Preparando a versão de teste...');
@@ -371,7 +396,7 @@ async function openTrialPreview(){
   if(editResult!==r)return;let context=r;
   if(r.reconciliacao){try{await carregarFixturesRevisao(r);}catch{context=null;}if(editResult!==r)return;}
   mostrarPreviaInterna(html,context&&r.reconciliacao?context:null);previewContext=r;trial.aberta=true;$id('jlTrialReport').disabled=false;txt('jlTrialResult','Use suas planilhas ou dados de teste no próprio sistema. Se funcionar, clique em Funcionou · aprovar teste.');
- }catch(e){txt('jlTrialResult',e.message+' A aprovação permanece pendente.');if(trial?.preview?.kind==='asset'){const a=el('a','Baixar temporário (alternativa offline) ↗');a.href=trial.preview.url;a.target='_blank';a.rel='noopener noreferrer';$id('jlEditDownload').append(a);}}
+ }catch(e){txt('jlTrialResult',e.message+' A aprovação permanece pendente.');}
  finally{$id('jlOpenPreview').disabled=false;}
 }
 function renderMissionHistory(){
@@ -985,21 +1010,7 @@ async function enviarConciliacao(r,tag,schema,status,button){
  return ghDispatch('propor',{repositorio:r.repositorio,commit:r.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:r.pedido.objetivo,criterios:criteria,modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO',release:tag,aprovacao:r.checkpoint_sha256,relatorio:JSON.stringify(payload)});
 }
 async function abrirPreviaConciliacao(r,selection=null){
- const p=r.previa_projeto,id=r._previewAssetId,session=key;
- if(!session||!Number.isSafeInteger(id)||id<1||! /^[a-f0-9]{64}$/.test(p?.sha256||''))throw Error('Prévia privada indisponível. Reabra a missão.');
- let html;
- if(previewVerified?.id===id&&previewVerified.hash===p.sha256&&previewVerified.request===r.solicitacao)html=previewVerified.html;
- else{
- const response=await fetch(API+'/repos/'+REPO+'/releases/assets/'+id,{headers:{Authorization:'Bearer '+session,Accept:'application/octet-stream'},credentials:'omit',cache:'no-store',redirect:'follow'});
- if(!response.ok)throw Error('Não foi possível abrir a prévia temporária.');
- const raw=await response.arrayBuffer();
- if(raw.byteLength>2*1024*1024||hexBytes(await crypto.subtle.digest('SHA-256',raw))!==p.sha256)throw Error('Prévia divergente.');
- html=new TextDecoder('utf-8',{fatal:true}).decode(raw);
- if(key!==session)throw Error('Sessão alterada. Reabra a missão.');
- previewVerified={id,hash:p.sha256,request:r.solicitacao,html};
- }
- if(key!==session)throw Error('Sessão alterada. Reabra a missão.');
- mostrarPreviaInterna(html,r,selection);
+ const html=await lerPreviaPrivada(r);mostrarPreviaInterna(html,r,selection);
 }
 function reformularConciliacao(r){
  ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
@@ -1264,12 +1275,12 @@ function ghRender(result,tag){
   txt('jlEditInfo',detail+' · checkpoint '+result.checkpoint+' · tentativas '+(result.tentativas||[]).length+functional);
   if(result.estado==='aguardando_revisao'&&result.sintaxe_validada===true&&/^[a-f0-9]{64}$/.test(result.aprovacao_sha256||'')&&/^[a-f0-9]{64}$/.test(result.restore_sha256||'')&&/^[a-f0-9]{64}$/.test(result.teste_zip_sha256||'')){
    editResult={...result,tag};txt('jlEditDiff',String(result.diff_preview||'').slice(0,12000));
-   const a=el('a','Baixar testes · checkpoint '+result.checkpoint+' · '+result.solicitacao.slice(0,8)+' ↗');const assetName=result._assetName||'TESTE_CANDIDATO.zip';a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/'+encodeURIComponent(assetName);a.target='_blank';a.rel='noopener noreferrer';$id('jlEditDownload').append(a);
+   const a=el('a','Baixar testes · checkpoint '+result.checkpoint+' · '+result.solicitacao.slice(0,8)+' ↗');const assetName=result._assetName||'TESTE_CANDIDATO.zip';a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/'+encodeURIComponent(assetName);a.target='_blank';a.rel='noopener noreferrer';const detalhe=el('details','');detalhe.append(el('summary','Arquivos técnicos opcionais'),a);$id('jlEditDownload').append(detalhe);
    txt('jlRepoMessage',result.repositorio?.toLowerCase()==='radar-regulatorio'?'Proposta pronta para teste. Este projeto possui publicação seletiva por outra etapa.':'Proposta pronta, aguardando validação de Marina.');mostrarEtapaCandidato(editResult);void prepareTrial(editResult);
   }else if(result.feedback_opcoes?.schema==='jl-feedback-opcoes-verificado-v1'){if($id('jlDiscoveredRules'))$id('jlDiscoveredRules').open=false;txt('jlRepoMessage','Aprendizado registrado no checkpoint. Nenhuma correção aplicada.');mostrarContinuidade(result,tag);}else if(mostrarOpcoesPrivadas(result,tag)){txt('jlRepoMessage','Alternativas prontas para avaliação. Projeto preservado.');}else txt('jlRepoMessage','Jean Luc preservou o projeto. Consulte o diagnóstico.');
   const fullReport=result.relatorio_completo;
   if(fullReport?.arquivo==='RESULTADO_COMPLETO.json'&&/^[a-f0-9]{64}$/.test(fullReport.sha256||'')&&Number.isSafeInteger(fullReport.bytes)&&fullReport.bytes>0&&fullReport.bytes<=4*1024*1024&&/^jl-estado-cp-[0-9]+-[a-f0-9-]{36}$/.test(tag)){
-   const a=el('a','Relatório técnico completo (opcional) ↗');a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/RESULTADO_COMPLETO.json';a.target='_blank';a.rel='noopener noreferrer';$id('jlEditDownload').append(a);
+   const a=el('a','Relatório técnico completo (opcional) ↗');a.href='https://github.com/'+REPO+'/releases/download/'+encodeURIComponent(tag)+'/RESULTADO_COMPLETO.json';a.target='_blank';a.rel='noopener noreferrer';const d=$id('jlEditDownload').querySelector('details')||el('details','');if(!d.parentNode){d.append(el('summary','Relatório técnico opcional'));$id('jlEditDownload').append(d);}d.append(a);
   }
   return;
  }
