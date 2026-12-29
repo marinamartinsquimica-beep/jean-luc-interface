@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='641ac6993fb2e93094cc6d5bc8c97deb5f5f3a107de1bc419acf0e8afb75a4c6';
+const operationalSha256='36f1321b5ba10e031428bc50ac68390ceb2a5ae67527667f7fb6d7f3083cd1f1';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -698,7 +698,7 @@ function renderMissionHistory(){
  for(const h of rows){const card=el('div','');card.className='statuscard';
   const d=el('div','');d.append(el('strong',h.repo+' · '+h.state),el('p',h.goal||'Pedido original não registrado.'),el('p','CP'+h.checkpoint+(h.date?' · '+new Date(h.date).toLocaleString('pt-BR'):'')));
   if(['Revisão pendente','Opções para revisar','Aprendizado registrado'].includes(h.state)){const b=el('button',h.state==='Aprendizado registrado'?'Ver decisões e continuar':'Continuar teste');b.className='secondary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>reopenReview(h));d.append(b);}
-  if(h.state==='Bloqueado'&&['CONTRATOS_EXISTENTES_NAO_DEFINEM_NOVO_RESULTADO','SEM_ORACULO_FUNCIONAL_VERIFICADO','CONTRATO_CONTROLE_WEB_PREPARADO'].includes(h.bloqueio)){const b=el('button','Retomar pedido salvo');b.type='button';b.className='primary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>retomarPedidoBloqueado(h));d.append(b);}
+  if(h.state==='Bloqueado'&&['CONTRATOS_EXISTENTES_NAO_DEFINEM_NOVO_RESULTADO','SEM_ORACULO_FUNCIONAL_VERIFICADO','CONTRATO_CONTROLE_WEB_PREPARADO','EXECUCAO_CONTROLE_WEB_REPROVADA'].includes(h.bloqueio)){const b=el('button','Retomar pedido salvo');b.type='button';b.className='primary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>retomarPedidoBloqueado(h));d.append(b);}
   if(h.state==='Correção solicitada'){const b=el('button','Retomar correção');b.type='button';b.className='primary';b.disabled=!key||!data||!!ghRequest||busy||ghBusy;b.addEventListener('click',()=>retomarCorrecaoSalva(h));d.append(b);}
   if(h.state==='Aplicado em candidato'&&h.appliedReceipt){const b=el('button','Continuar para PUBLICAR');b.type='button';b.className='primary';b.addEventListener('click',()=>{if(!key||!data||ghRequest||ghBusy||busy)return;if(ghAccount!==h.conta)switchAccount(h.conta);mostrarPublicacao(h.appliedReceipt);openGuide('jlReviewPanel');});d.append(b);}
   if(h.publishedReceipt){
@@ -757,7 +757,7 @@ async function retomarPedidoBloqueado(h){
  ghBusy=true;controls();let result=null;
  try{
   const tag='jl-estado-cp-'+h.checkpoint+'-'+h.id,release=await api('/repos/'+REPO+'/releases/tags/'+tag);result=JSON.parse(release.body);
-  if(release.tag_name!==tag||result.schema!=='jl-github-edicao-v1'||result.solicitacao!==h.id||result.checkpoint!==h.checkpoint||result.estado!=='bloqueada'||result.publicado!==false||result.alterou_projeto!==false||!['CONTRATOS_EXISTENTES_NAO_DEFINEM_NOVO_RESULTADO','SEM_ORACULO_FUNCIONAL_VERIFICADO','CONTRATO_CONTROLE_WEB_PREPARADO'].includes(result.bloqueio)||! /^[a-f0-9]{64}$/.test(result.checkpoint_sha256||'')||typeof result.pedido.objetivo!=='string'||!result.pedido.objetivo||result.pedido.objetivo.length>2000)throw Error('Pedido salvo divergente.');
+  if(release.tag_name!==tag||result.schema!=='jl-github-edicao-v1'||result.solicitacao!==h.id||result.checkpoint!==h.checkpoint||result.estado!=='bloqueada'||result.publicado!==false||result.alterou_projeto!==false||!['CONTRATOS_EXISTENTES_NAO_DEFINEM_NOVO_RESULTADO','SEM_ORACULO_FUNCIONAL_VERIFICADO','CONTRATO_CONTROLE_WEB_PREPARADO','EXECUCAO_CONTROLE_WEB_REPROVADA'].includes(result.bloqueio)||! /^[a-f0-9]{64}$/.test(result.checkpoint_sha256||'')||typeof result.pedido.objetivo!=='string'||!result.pedido.objetivo||result.pedido.objetivo.length>2000)throw Error('Pedido salvo divergente.');
   if(ghAccount!==h.conta)switchAccount(h.conta);
   assertResultAccount(result,h.conta,h.conta==='organizacao'?{nome:result.repositorio,id:result.repositorio_id}:null);
   if(result.repositorio!==h.nomeRepo||result.repositorio_id!==h.repoId||result.commit_original!==h.commitOriginal)throw Error('Identidade do projeto divergente.');
@@ -936,7 +936,7 @@ function learningCatalog(obj){
  return obj;
 }
 function operationalCatalog(o){
- if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>105)throw Error('Aprendizado operacional incompatível.');
+ if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>107)throw Error('Aprendizado operacional incompatível.');
  const ids=new Set();
  for(const c of o.competencias){
   if(!c||typeof c.id!=='string'||!/^OP[0-9]{8}-[A-Z0-9_-]{1,80}$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite','diretriz'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=(k==='diretriz'?280:1000)))throw Error('Competência operacional divergente.');
@@ -1665,11 +1665,11 @@ function mostrarContratoWeb(r,box){
  const c=r?.contrato_controle_web;
  if(c?.schema!=='jl-contrato-controle-web-v1'||c.repositorio!==r.repositorio||c.commit!==r.commit_original||c.publicacao!==false||c.alterou_projeto!==false||!Array.isArray(c.controles)||!Array.isArray(c.preservar))return;
  const section=el('section','');section.className='statuscard';
- section.append(el('strong','Testes funcionais preparados a partir do código'),el('p','O JL encontrou '+c.controles.length+' controle(s) para retirar, além das regras a preservar. O projeto ainda não foi alterado.'));
+ section.append(el('strong',r.execucao_controle_web?'Candidato executado e testado':'Testes funcionais preparados a partir do código'),el('p','O JL encontrou '+c.controles.length+' controle(s) para retirar, além das regras a preservar. '+(r.execucao_controle_web?'Alterações preparadas somente na versão temporária. Produção intacta.':'O projeto ainda não foi alterado.')));
  for(const x of c.controles)section.append(el('p','Retirar: '+x.texto+' · '+x.arquivo+':'+x.linha));
  for(const x of c.preservar)section.append(el('p','Preservar: '+x.texto+(x.automatico?' · teste de identidade do controle':' · precisa de teste funcional')));
  if(Array.isArray(c.arquivos_dependentes))for(const x of c.arquivos_dependentes)section.append(el('p','Dependência: '+x.arquivo+' · verificar referências e remoção na publicação.'));
- section.append(el('p',String(c.proximo_passo||'Candidato privado ainda pendente.')));box.append(section);
+ section.append(el('p',r.execucao_controle_web?'Próximo passo: abrir a versão temporária e aprovar ou solicitar uma correção. A publicação exige sua autorização.':String(c.proximo_passo||'Candidato privado ainda pendente.')));box.append(section);
 }
 
 function ghRender(result,tag){
