@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='3bf8324cefcba86469ceb71d25332ca91f3dca3b07e1ea63133085769fc86cd3';
+const operationalSha256='5bdd64a04bf09f1ad74f6e875cf108ed945176d3ab7e84b14d768ac2f533f2d0';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -958,7 +958,7 @@ function learningCatalog(obj){
  return obj;
 }
 function operationalCatalog(o){
- if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>111)throw Error('Aprendizado operacional incompatível.');
+ if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>113)throw Error('Aprendizado operacional incompatível.');
  const ids=new Set();
  for(const c of o.competencias){
   if(!c||typeof c.id!=='string'||!/^OP[0-9]{8}-[A-Z0-9_-]{1,80}$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite','diretriz'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=(k==='diretriz'?280:1000)))throw Error('Competência operacional divergente.');
@@ -1594,7 +1594,7 @@ function mostrarMudancaRegra(r,box){
 }
 function mostrarEtapaCandidato(r){
  const box=$id('jlNextStep');if(!box)return;box.hidden=false;box.replaceChildren(el('h3','Próximo passo: testar a versão temporária'),el('p','Abra o sistema, carregue seus próprios arquivos e teste. Quando funcionar, aprove uma única vez; se não, peça ajuste.'));mostrarMudancaRegra(r,box);
- const b=el('button','Ir para o teste');b.type='button';b.className='primary';b.addEventListener('click',()=>{openGuide('jlTrialArea');void openTrialPreview();});box.append(b);
+ const b=el('button','Ir para o teste');b.type='button';b.className='primary';b.addEventListener('click',()=>{openGuide('jlTrialArea');void openTrialPreview();});box.append(b);mostrarRecuperacaoAutonoma(r,box);
 }
 
 
@@ -1612,7 +1612,16 @@ function mostrarPublicacao(r){
   b.disabled=true;return ghDispatch('publicar',{repositorio:r.repositorio,release:'jl-github-'+r.solicitacao,aprovacao:r.aprovacao_sha256,commit:r.commit,modo:'externo',confirmar:'PUBLICAR_CANDIDATO'});
  });box.append(b,el('p','Somente sua confirmação deste botão autoriza a publicação.'));
 }
-function restauravelRadar(r){return reciboPublicadoValido(r)&&r.rota==='publicacao_seletiva_radar'&&r.repositorio_id===1512923201&&r.restauracao_disponivel===true&&r.backup_verificado===true&&r.site_verificado===true&&/^[a-f0-9]{40}$/.test(r.base_publicacao||'')&&r.ramo_restauracao_publicacao==='jl-restauracao-publicacao-'+r.solicitacao;}
+function mostrarRecuperacaoAutonoma(r,box){
+ const d=r?.recuperacao_autonoma;
+ if(!box||!d||d.schema!=='jl-recuperacao-autonoma-v1'||d.groq!==false||d.limite_por_etapa!==2||!Number.isSafeInteger(d.recuperacoes)||d.recuperacoes<0||!Array.isArray(d.eventos)||d.eventos.length>24||d.recuperacoes!==d.eventos.filter(x=>x?.estado==='RECUPERADO').length)return;
+ const labels={MAIN_MUDOU:'A versão-base mudou durante a verificação.',MAIN_MUDOU_SEM_DESPACHO:'A base mudou antes de publicar; nenhum envio foi feito.',BASE_REVALIDADA:'Base atualizada e arquivos autorizados conferidos.',CANDIDATO_REBASE_VALIDADO:'Novo candidato sobre a base atual, mantendo sua aprovação.',ANCORA_DIVERGENTE:'A localização do controle divergiu do código verificado.',CONTROLE_DIVERGENTE:'A estrutura do controle mudou de posição.',ESCOPO_INCOMPLETO:'Parte do projeto precisava ser relida.',CONTRATO_RECONSTRUIDO:'Contrato reconstruído a partir dos arquivos originais e testado.',RESPOSTA_INDETERMINADA:'Resposta da operação não chegou; conferindo sem repetir.',RECIBO_CONFERIDO:'Recibo confirmado, sem duplicar a operação.',FALHA_TRANSITORIA:'Falha temporária na leitura.',LEITURA_REVALIDADA:'Leitura recuperada e conferida.',REF_CONFERIDA:'Ponto de restauração reconhecido após resposta perdida.',RECIBO_AINDA_NAO_CONFIRMADO:'Ainda não há recibo confirmado; nenhum reenvio.',REF_E_BLOB_CONFERIDOS:'Relatório recuperado e bytes conferidos.'};
+ const next={NOVO_CANDIDATO_E_TESTE_NECESSARIOS:'O conteúdo mudou; é necessário preparar e testar um novo candidato. Sua aprovação anterior não pode cobrir essa mudança.',PROTECAO_MANTIDA_CORRECAO_SUPERVISIONADA:'A proteção impediu a operação. O JL não modificou permissões nem ignorou a verificação.',CONSULTAR_ESTADO_SEM_REENVIAR:'O resultado está incerto. Consulte a execução; não envie novamente.',BASE_INSTAVEL_SEM_NOVA_ESCRITA:'A base continuou mudando. Aguarde estabilizar e confira antes de tentar outra publicação.',CAUSA_NAO_HOMOLOGADA_SEM_ALTERAR_PRODUCAO:'Ainda não há recuperação comprovada para esta causa. O JL preservou as proteções.'};
+ if(!d.eventos.length&&!r.proximo_passo)return;
+ const card=el('section','');card.className='statuscard';card.append(el('strong',d.recuperacoes?'Recuperação autônoma: '+d.recuperacoes+' etapa(s) corrigida(s)':'Diagnóstico e proteção do projeto'));
+ const list=el('ul','');for(const e of d.eventos){if(!e||!['TENTAR','RECUPERADO','BLOQUEADO'].includes(e.estado)||! /^[A-Z0-9_]{2,100}$/.test(e.causa||''))continue;const li=el('li',(e.estado==='RECUPERADO'?'Resolvido: ':e.estado==='BLOQUEADO'?'Bloqueado: ':'Investigado: ')+(labels[e.causa]||e.causa));list.append(li);}card.append(list);if(next[r.proximo_passo])card.append(el('p',next[r.proximo_passo]));card.append(el('p','Sem Groq. Tentativas limitadas e aprovação preservada quando o escopo não mudou.'));box.append(card);
+}
+function restauravelRadar(r){return reciboPublicadoValido(r)&&r.rota==='publicacao_seletiva_radar'&&r.repositorio_id===1512923201&&r.restauracao_disponivel===true&&r.backup_verificado===true&&r.site_verificado===true&&/^[a-f0-9]{40}$/.test(r.base_publicacao||'')&&uuid(r.tentativa_publicacao||r.solicitacao)&&r.ramo_restauracao_publicacao==='jl-restauracao-publicacao-'+(r.tentativa_publicacao||r.solicitacao);}
 function reciboRestaurado(r,p){return r?.schema==='jl-github-resultado-v1'&&r.rota==='restauracao_seletiva_radar'&&r.operacao==='publicar'&&r.restaurado===true&&r.publicado===false&&r.site_verificado===true&&r.estado==='versao_restaurada'&&r.publicacao_original===p.solicitacao&&r.repositorio_id===p.repositorio_id&&r.release_candidato===p.release_candidato&&r.aprovacao_sha256===p.aprovacao_sha256&&r.commit_original===p.commit_original&&uuid(r.solicitacao)&&/^[a-f0-9]{40}$/.test(r.commit||'')&&r.url_site==='https://radarregulatorio.net.br/';}
 function botaoRestaurarRadar(r){
  if(!restauravelRadar(r))return null;
@@ -1627,7 +1636,7 @@ function botaoRestaurarRadar(r){
 }
 function mostrarRestaurado(r){
  const box=$id('jlNextStep');box.hidden=false;box.replaceChildren(el('h3','Versão anterior restaurada'),el('p','O JL confirmou os arquivos, a versão do código e o endereço do sistema, preservando os demais dados.'));
- const a=el('a','Abrir sistema restaurado ↗');a.href=r.url_site;a.target='_blank';a.rel='noopener noreferrer';box.append(a);
+ const a=el('a','Abrir sistema restaurado ↗');a.href=r.url_site;a.target='_blank';a.rel='noopener noreferrer';box.append(a);mostrarRecuperacaoAutonoma(r,box);
  publishedReceipt=null;publishReceipt=null;
  for(const h of missionHistory){if(h.publishedReceipt&&reciboRestaurado(r,h.publishedReceipt)){h.state='Versão anterior restaurada';h.restoredReceipt=r;h.publishedReceipt=null;}}
  renderMissionHistory();
@@ -1638,6 +1647,7 @@ function mostrarPublicado(r){
  const link=linkPublicadoVerificado(r);
  if(link){const a=el('a','Abrir sistema publicado ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';box.append(a);}
  else {box.append(el('p','Código publicado. O endereço do site ainda não está confirmado; não confunda publicação do código com atualização do site.'));const a=el('a','Verificar implantação no GitHub ↗');a.href='https://github.com/'+ownerOf(r)+'/'+encodeURIComponent(r.repositorio)+'/deployments';a.target='_blank';a.rel='noopener noreferrer';box.append(a);}
+ mostrarRecuperacaoAutonoma(r,box);
  publishedReceipt=r;publishReceipt=null;
  const restoreButton=botaoRestaurarRadar(r);if(restoreButton){box.append(el('p','Backup de publicação verificado e guardado.'),restoreButton);}
  if(!link&&/^jl-github-[a-f0-9-]{36}$/.test(r.release_publicacao||'')){const b=el('button','Verificar endereço do site');b.type='button';b.className='secondary';b.addEventListener('click',()=>ghDispatch('verificar_publicacao',{repositorio:r.repositorio,release:r.release_publicacao,aprovacao:r.aprovacao_sha256,commit:r.commit,modo:'externo',confirmar:'VERIFICAR_PUBLICACAO'}));box.append(b);}
@@ -1719,7 +1729,7 @@ function ghRender(result,tag){
  assertResultAccount(result,ghRequestAccount);
  if(ghOperation==='publicar'&&result.rota==='restauracao_seletiva_radar'&&result.solicitacao===ghRequest&&tag==='jl-github-'+ghRequest&&result.repositorio_id===1512923201&&result.publicado===false){
   if(result.restaurado===true){if(!publishedReceipt||!reciboRestaurado(result,publishedReceipt))throw Error('Recibo da restauração divergente.');mostrarRestaurado(result);txt('jlEditInfo','Restauração confirmada.');}
-  else{const box=$id('jlNextStep');box.hidden=false;box.replaceChildren(el('h3','Restauração bloqueada com segurança'),el('p',String(result.motivo||'Verifique a execução privada; não repita.')));}
+  else{const box=$id('jlNextStep');box.hidden=false;box.replaceChildren(el('h3','Restauração bloqueada com segurança'),el('p',String(result.motivo||'Verifique a execução privada; não repita.')));mostrarRecuperacaoAutonoma(result,box);}
   return;
  }
  if(ghOperation==='propor'){
@@ -1783,7 +1793,7 @@ function ghRender(result,tag){
   }
   return;
  }
- if(result.schema==='jl-github-resultado-v1'&&result.solicitacao===ghRequest&&ghOperation==='publicar'&&result.operacao==='publicar'&&result.rota==='publicacao_seletiva_radar'&&result.publicado===false&&result.repositorio==='radar-regulatorio'&&result.repositorio_id===1512923201){const box=$id('jlNextStep');box.hidden=false;box.replaceChildren(el('h3',result.estado==='publicacao_seletiva_em_verificacao'?'Publicação em verificação':'Publicação bloqueada com segurança'),el('p','Radar não confirmado como publicado. '+String(result.motivo||'Consulte a execução privada.')+(result.arquivo?' · '+result.arquivo:'')));txt('jlEditInfo','Não repita antes de confirmar a execução. O candidato e a aprovação continuam no histórico.');return;}
+ if(result.schema==='jl-github-resultado-v1'&&result.solicitacao===ghRequest&&ghOperation==='publicar'&&result.operacao==='publicar'&&result.rota==='publicacao_seletiva_radar'&&result.publicado===false&&result.repositorio==='radar-regulatorio'&&result.repositorio_id===1512923201){const box=$id('jlNextStep');box.hidden=false;box.replaceChildren(el('h3',result.estado==='publicacao_seletiva_em_verificacao'?'Publicação em verificação':'Publicação bloqueada com segurança'),el('p','Radar não confirmado como publicado. '+String(result.motivo||'Consulte a execução privada.')+(result.arquivo?' · '+result.arquivo:'')));mostrarRecuperacaoAutonoma(result,box);txt('jlEditInfo','Não repita antes de confirmar a execução. O candidato e a aprovação continuam no histórico.');return;}
  if(result.schema!=='jl-github-resultado-v1'||result.solicitacao!==ghRequest||result.operacao!==ghOperation||result.publicado!==(['publicar','verificar_publicacao'].includes(ghOperation)))throw Error('Resposta do núcleo divergente.');
  if(result.operacao==='listar'){
   ghRepos=Array.isArray(result.repositorios)?result.repositorios.filter(r=>typeof r?.nome==='string'&&!protectedRepo(r)&&(ghAccount==='pessoal'||validOrgRepo(r))):[];if(ghAccount==='organizacao'&&(new Set(ghRepos.map(r=>r.nome.toLowerCase())).size!==ghRepos.length||new Set(ghRepos.map(r=>r.id)).size!==ghRepos.length))throw Error('Catálogo da organização ambíguo.');if(ghAccount==='pessoal'){personalRepos=ghRepos.slice();window.dispatchEvent(new CustomEvent('jl-catalogo-projetos',{detail:personalRepos}));}ghTree=null;clearCandidate();
