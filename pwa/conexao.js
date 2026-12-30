@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='5bdd64a04bf09f1ad74f6e875cf108ed945176d3ab7e84b14d768ac2f533f2d0';
+const operationalSha256='f48cbf9deffe2087681c13704df760f77a665945a7b5e7be7e2892338aad8e6b';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -958,7 +958,7 @@ function learningCatalog(obj){
  return obj;
 }
 function operationalCatalog(o){
- if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>113)throw Error('Aprendizado operacional incompatível.');
+ if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>115)throw Error('Aprendizado operacional incompatível.');
  const ids=new Set();
  for(const c of o.competencias){
   if(!c||typeof c.id!=='string'||!/^OP[0-9]{8}-[A-Z0-9_-]{1,80}$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite','diretriz'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=(k==='diretriz'?280:1000)))throw Error('Competência operacional divergente.');
@@ -1613,10 +1613,12 @@ function mostrarPublicacao(r){
  });box.append(b,el('p','Somente sua confirmação deste botão autoriza a publicação.'));
 }
 function mostrarRecuperacaoAutonoma(r,box){
+ const x=r?.recuperacao_sftp;
+ if(box&&x&&Number.isSafeInteger(x.reconexoes)&&x.reconexoes>=0&&x.reconexoes<=6&&Array.isArray(x.eventos)&&x.eventos.length<=13&&x.reconexoes===x.eventos.filter(e=>e?.estado==='RECONECTAR_CONFERIR').length&&x.reconexoes){const card=el('section','');card.className='statuscard';const recovered=x.eventos.filter(e=>e?.estado==='RECUPERADO').length;card.append(el('strong','Recuperação de conexão SFTP'),el('p',x.reconexoes+' tentativa(s) de reconexão; '+recovered+' etapa(s) confirmada(s). '+(r.site_verificado?'Resultado verificado.':'Publicação ainda não confirmada; não repita a operação.')));box.append(card);}
  const d=r?.recuperacao_autonoma;
  if(!box||!d||d.schema!=='jl-recuperacao-autonoma-v1'||d.groq!==false||d.limite_por_etapa!==2||!Number.isSafeInteger(d.recuperacoes)||d.recuperacoes<0||!Array.isArray(d.eventos)||d.eventos.length>24||d.recuperacoes!==d.eventos.filter(x=>x?.estado==='RECUPERADO').length)return;
  const labels={MAIN_MUDOU:'A versão-base mudou durante a verificação.',MAIN_MUDOU_SEM_DESPACHO:'A base mudou antes de publicar; nenhum envio foi feito.',BASE_REVALIDADA:'Base atualizada e arquivos autorizados conferidos.',CANDIDATO_REBASE_VALIDADO:'Novo candidato sobre a base atual, mantendo sua aprovação.',ANCORA_DIVERGENTE:'A localização do controle divergiu do código verificado.',CONTROLE_DIVERGENTE:'A estrutura do controle mudou de posição.',ESCOPO_INCOMPLETO:'Parte do projeto precisava ser relida.',CONTRATO_RECONSTRUIDO:'Contrato reconstruído a partir dos arquivos originais e testado.',RESPOSTA_INDETERMINADA:'Resposta da operação não chegou; conferindo sem repetir.',RECIBO_CONFERIDO:'Recibo confirmado, sem duplicar a operação.',FALHA_TRANSITORIA:'Falha temporária na leitura.',LEITURA_REVALIDADA:'Leitura recuperada e conferida.',REF_CONFERIDA:'Ponto de restauração reconhecido após resposta perdida.',RECIBO_AINDA_NAO_CONFIRMADO:'Ainda não há recibo confirmado; nenhum reenvio.',REF_E_BLOB_CONFERIDOS:'Relatório recuperado e bytes conferidos.'};
- const next={NOVO_CANDIDATO_E_TESTE_NECESSARIOS:'O conteúdo mudou; é necessário preparar e testar um novo candidato. Sua aprovação anterior não pode cobrir essa mudança.',PROTECAO_MANTIDA_CORRECAO_SUPERVISIONADA:'A proteção impediu a operação. O JL não modificou permissões nem ignorou a verificação.',CONSULTAR_ESTADO_SEM_REENVIAR:'O resultado está incerto. Consulte a execução; não envie novamente.',BASE_INSTAVEL_SEM_NOVA_ESCRITA:'A base continuou mudando. Aguarde estabilizar e confira antes de tentar outra publicação.',CAUSA_NAO_HOMOLOGADA_SEM_ALTERAR_PRODUCAO:'Ainda não há recuperação comprovada para esta causa. O JL preservou as proteções.'};
+ const next={SFTP_ESTADO_INCERTO_NAO_REPETIR:'A reconexão não confirmou um estado seguro. O JL preservou as proteções e não repetirá uma gravação incerta. Consulte a execução antes de retomar.',NOVO_CANDIDATO_E_TESTE_NECESSARIOS:'O conteúdo mudou; é necessário preparar e testar um novo candidato. Sua aprovação anterior não pode cobrir essa mudança.',PROTECAO_MANTIDA_CORRECAO_SUPERVISIONADA:'A proteção impediu a operação. O JL não modificou permissões nem ignorou a verificação.',CONSULTAR_ESTADO_SEM_REENVIAR:'O resultado está incerto. Consulte a execução; não envie novamente.',BASE_INSTAVEL_SEM_NOVA_ESCRITA:'A base continuou mudando. Aguarde estabilizar e confira antes de tentar outra publicação.',CAUSA_NAO_HOMOLOGADA_SEM_ALTERAR_PRODUCAO:'Ainda não há recuperação comprovada para esta causa. O JL preservou as proteções.'};
  if(!d.eventos.length&&!r.proximo_passo)return;
  const card=el('section','');card.className='statuscard';card.append(el('strong',d.recuperacoes?'Recuperação autônoma: '+d.recuperacoes+' etapa(s) corrigida(s)':'Diagnóstico e proteção do projeto'));
  const list=el('ul','');for(const e of d.eventos){if(!e||!['TENTAR','RECUPERADO','BLOQUEADO'].includes(e.estado)||! /^[A-Z0-9_]{2,100}$/.test(e.causa||''))continue;const li=el('li',(e.estado==='RECUPERADO'?'Resolvido: ':e.estado==='BLOQUEADO'?'Bloqueado: ':'Investigado: ')+(labels[e.causa]||e.causa));list.append(li);}card.append(list);if(next[r.proximo_passo])card.append(el('p',next[r.proximo_passo]));card.append(el('p','Sem Groq. Tentativas limitadas e aprovação preservada quando o escopo não mudou.'));box.append(card);
