@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='a8f57673b26c7a7cb333f0a9fbfbb680c5ec69695a08de95105dc065749afd1c';
+const operationalSha256='1d255de7da8a6ceca54488add45d20e441d9ba4b84d0ee93578678e38889a861';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -958,7 +958,7 @@ function learningCatalog(obj){
  return obj;
 }
 function operationalCatalog(o){
- if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>129)throw Error('Aprendizado operacional incompatível.');
+ if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>131)throw Error('Aprendizado operacional incompatível.');
  const ids=new Set();
  for(const c of o.competencias){
   if(!c||typeof c.id!=='string'||!/^OP[0-9]{8}-[A-Z0-9_-]{1,80}$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite','diretriz'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=(k==='diretriz'?280:1000)))throw Error('Competência operacional divergente.');
@@ -1679,17 +1679,32 @@ function metaRelatorio(r,tag){
 async function lerRelatorioPrivado(r,tag){
  const m=metaRelatorio(r,tag),session=key;
  if(!m||!session)throw Error('Conecte-se para consultar o relatório privado.');
- const prefix='/repos/'+REPO+'/git/',tree=await api(prefix+'trees/jl-relatorio-'+m.sha256);
- if(key!==session||tree?.truncated!==false||!Array.isArray(tree.tree)||tree.tree.length!==1)throw Error('Relatório privado divergente.');
- const file=tree.tree[0];
- if(file.path!=='RESULTADO_COMPLETO.json'||file.type!=='blob'||file.size!==m.bytes||! /^[a-f0-9]{40}$/.test(file.sha||''))throw Error('Identidade do relatório divergente.');
- const b=await api(prefix+'blobs/'+file.sha);
- if(key!==session||b?.sha!==file.sha||b.encoding!=='base64'||b.size!==m.bytes||typeof b.content!=='string'||b.content.length>6*1024*1024)throw Error('Conteúdo privado divergente.');
- const raw=Uint8Array.from(atob(b.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
- const head=new TextEncoder().encode('blob '+raw.length+'\0'),all=new Uint8Array(head.length+raw.length);all.set(head);all.set(raw,head.length);
- if(raw.length!==m.bytes||hexBytes(await crypto.subtle.digest('SHA-1',all))!==file.sha||hexBytes(await crypto.subtle.digest('SHA-256',raw))!==m.sha256||key!==session)throw Error('Integridade do relatório divergente.');
+ const prefix='/repos/'+REPO+'/git/';let raw;
+ try{
+  const tree=await api(prefix+'trees/jl-relatorio-'+m.sha256);
+  if(key!==session||tree?.truncated!==false||!Array.isArray(tree.tree)||tree.tree.length!==1)throw Error('Relatório privado divergente.');
+  const file=tree.tree[0];
+  if(file.path!=='RESULTADO_COMPLETO.json'||file.type!=='blob'||file.size!==m.bytes||! /^[a-f0-9]{40}$/.test(file.sha||''))throw Error('Identidade do relatório divergente.');
+  const b=await api(prefix+'blobs/'+file.sha);
+  if(key!==session||b?.sha!==file.sha||b.encoding!=='base64'||b.size!==m.bytes||typeof b.content!=='string'||b.content.length>6*1024*1024)throw Error('Conteúdo privado divergente.');
+  raw=Uint8Array.from(atob(b.content.replace(/\s/g,'')),x=>x.charCodeAt(0));
+  const head=new TextEncoder().encode('blob '+raw.length+'\0'),all=new Uint8Array(head.length+raw.length);all.set(head);all.set(raw,head.length);
+  if(hexBytes(await crypto.subtle.digest('SHA-1',all))!==file.sha)throw Error('Integridade Git do relatório divergente.');
+ }catch(e){
+  if(!String(e.message).startsWith('GitHub respondeu 404'))throw e;
+  const rel=await api('/repos/'+REPO+'/releases/tags/'+tag),saved=JSON.parse(rel.body);
+  if(key!==session||rel.tag_name!==tag||!identidadeResumoRelatorio(saved,tag)||saved.checkpoint_sha256!==r.checkpoint_sha256||saved.repositorio_id!==r.repositorio_id||saved.commit_original!==r.commit_original||metaRelatorio(saved,tag)?.sha256!==m.sha256)throw Error('Release privada divergente.');
+  const assets=(rel.assets||[]).filter(a=>a.name===m.arquivo&&a.size===m.bytes&&Number.isSafeInteger(a.id)&&a.id>0);
+  if(assets.length!==1)throw Error('Arquivo original do relatório indisponível.');
+  const response=await fetch(API+'/repos/'+REPO+'/releases/assets/'+assets[0].id,{headers:{Authorization:'Bearer '+session,Accept:'application/octet-stream'},credentials:'omit',cache:'no-store',redirect:'follow'});
+  if(!response.ok)throw Error('Relatório original indisponível.');
+  raw=new Uint8Array(await response.arrayBuffer());
+ }
+ if(key!==session||raw.length!==m.bytes||hexBytes(await crypto.subtle.digest('SHA-256',raw))!==m.sha256)throw Error('Integridade do relatório divergente.');
  const text=new TextDecoder('utf-8',{fatal:true}).decode(raw),report=JSON.parse(text);
- for(const k of ['schema','solicitacao','checkpoint','checkpoint_sha256','repositorio','repositorio_id','conta','commit_original'])if(r[k]===undefined||report[k]!==r[k])throw Error('Relatório de outra missão.');
+ for(const k of ['schema','solicitacao','checkpoint','checkpoint_sha256','repositorio','repositorio_id','commit_original'])if(r[k]===undefined||report[k]!==r[k])throw Error('Relatório de outra missão.');
+ for(const k of ['conta','conta_id'])if(Object.hasOwn(r,k)!==Object.hasOwn(report,k)||r[k]!==report[k])throw Error('Relatório de outra conta.');
+ if(!Object.hasOwn(r,'conta')&&Object.hasOwn(r,'conta_id'))throw Error('Conta incompleta.');
  return {raw,text,verified:true};
 }
 function montarRelatorioPrivado(r,tag,box){
