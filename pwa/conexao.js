@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='5d6ffb3e19959ab2c91afad5ae6c5a9fc92bf2c5bbeccfd88b05be3b3db892b0';
+const operationalSha256='e9d0f55efd7f967ad777f8b7a2128997b4544248bf1bf0f260542ec9875636ad';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -958,7 +958,7 @@ function learningCatalog(obj){
  return obj;
 }
 function operationalCatalog(o){
- if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>133)throw Error('Aprendizado operacional incompatível.');
+ if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>136)throw Error('Aprendizado operacional incompatível.');
  const ids=new Set();
  for(const c of o.competencias){
   if(!c||typeof c.id!=='string'||!/^OP[0-9]{8}-[A-Z0-9_-]{1,80}$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite','diretriz'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=(k==='diretriz'?280:1000)))throw Error('Competência operacional divergente.');
