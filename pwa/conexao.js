@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='8b220ff31227299668b2022f7b50a1a3d4c2ca674328e2199abc2b39409ee291';
+const operationalSha256='19c037cd56b4ec80dcc0cf2fa84cb4a8c42ff496c940a4e5e81609814f1584d5';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -817,7 +817,7 @@ async function retomarCorrecaoSalva(h){
   ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
   const sel=$id('jlRepoSelect');if(![...sel.children].some(x=>x.value===r.repositorio))sel.append(repoOption(r.repositorio,r.repositorio));sel.value=r.repositorio;
   $id('jlManualFile').checked=false;$id('jlSemModelo').checked=true;
-  $id('jlEditGoal').value=draft?.objetivo??r.pedido.objetivo;$id('jlEditCriteria').value=draft?.criterios??criteriosContinuidade(r.pedido.criterios);
+  $id('jlEditGoal').value=draft?.objetivo??r.pedido.objetivo;$id('jlEditCriteria').value=criteriosContinuidade(draft?.criterios??r.pedido.criterios);
   revisionContext={id:r.solicitacao,repo:r.repositorio,repoId:r.repositorio_id,conta:h.conta,commit:r.commit_original,tag,hash:r.aprovacao_sha256,checkpoint:r.checkpoint,retomada:true};
   $id('jlRevisionFeedback').value=draft?.feedback??'';$id('jlRevisionBox').hidden=false;
   txt('jlRevisionTitle','Correção recuperada · CP'+r.checkpoint+' · ajuste adicional opcional');
@@ -958,7 +958,7 @@ function learningCatalog(obj){
  return obj;
 }
 function operationalCatalog(o){
- if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>126)throw Error('Aprendizado operacional incompatível.');
+ if(!o||o.schema!=='jl-aprendizado-operacional-v1'||o.criadora!=='MARINA MARTINS COSTA'||o.validacao!=='evidencias_operacionais_verificadas'||typeof o.revisao!=='string'||!Array.isArray(o.competencias)||o.competencias.length<1||o.competencias.length>127)throw Error('Aprendizado operacional incompatível.');
  const ids=new Set();
  for(const c of o.competencias){
   if(!c||typeof c.id!=='string'||!/^OP[0-9]{8}-[A-Z0-9_-]{1,80}$/.test(c.id)||ids.has(c.id)||!['nome','descricao','evidencia','limite','diretriz'].every(k=>typeof c[k]==='string'&&c[k].length>0&&c[k].length<=(k==='diretriz'?280:1000)))throw Error('Competência operacional divergente.');
@@ -1376,10 +1376,16 @@ function mostrarOpcoesPrivadas(r,tag){
 }
 
 
-const CRITERIOS_FIXOS_CONTINUIDADE=["Preservar as funcionalidades, dados e aparência já aprovados; não alterar o que está funcionando sem necessidade.", "Criar ponto de restauração verificado e candidato isolado antes de qualquer alteração.", "Gerar versão temporária funcional para teste e validar os casos novos e as regressões antes de aprovar.", "Atualizar a versão e, em sistemas web/PWA, manter ou incluir o botão Atualizar agora com teste da atualização.", "Preparar publicação sem executá-la; exigir autorização expressa da versão e verificar o resultado somente após publicar.", "Apresentar a prévia fiel ao projeto na página Testar e aprovar antes de publicar.", "Quando Marina solicitar expressamente alterar uma regra de negócio, avisar qual regra e testes serão afetados, preparar o candidato e validar a mudança, preservando as demais regras e a autorização de publicação."];
+// Recover only project-specific criteria; protected rules are always added by merge.
 function criteriosContinuidade(raw){
- let s=String(raw||'');for(const x of CRITERIOS_FIXOS_CONTINUIDADE)s=s.split(x).join('\n');
- return [...new Set(s.split(/\n+/).map(x=>x.trim()).filter(Boolean))].join('\n');
+ const automaticas=[...window.JLPermanentRules.FIXAS,...window.JLPermanentRules.carregar()];
+ const normal=x=>String(x).trim().replace(/^[-•]\s*/,'');
+ const remove=new Set(automaticas.map(normal));
+ // Old releases may store exact fragments created by the former sentence splitter.
+ // Exclude only exact matches, never approximate matches or a user's distinct rule.
+ for(const rule of automaticas)for(const part of splitCriteria(rule,''))remove.add(normal(part));
+ let lines=String(raw||'').split(/\r?\n/).map(normal).filter(Boolean);
+ return [...new Set(lines.filter(x=>!remove.has(x)))].join('\n');
 }
 function escopoContinuidade(r,tag){
  return uuid(r.solicitacao)&&Number.isSafeInteger(r.checkpoint)&&/^[a-f0-9]{64}$/.test(r.checkpoint_sha256||'')&&tag==='jl-estado-cp-'+r.checkpoint+'-'+r.solicitacao&&ownerOf(r)===expectedOwner(ghAccount)&&typeof r.pedido?.objetivo==='string'&&typeof r.pedido?.criterios==='string';
@@ -1927,15 +1933,15 @@ function splitCriteria(raw,goal){
  }
  push();return parts;
 }
-function organizeCriteria(){const box=$id('jlEditCriteria'),parts=splitCriteria(box.value,$id('jlEditGoal').value);
- try{const effective=window.JLPermanentRules.merge(parts,$id('jlEditGoal').value.trim());box.value=parts.join('\n');txt('jlCriteriaHint',parts.length+' regra(s) específica(s) e '+(effective.length-parts.length)+' critério(s) automático(s). Revise o resumo antes de enviar.');return effective.join('\n');}catch(e){txt('jlCriteriaHint',e.message);return null;}
+function organizeCriteria(){const box=$id('jlEditCriteria');let parts;
+ try{parts=splitCriteria(criteriosContinuidade(box.value),$id('jlEditGoal').value);const effective=window.JLPermanentRules.merge(parts,$id('jlEditGoal').value.trim());box.value=parts.join('\n');txt('jlCriteriaHint',parts.length+' regra(s) específica(s) e '+(effective.length-parts.length)+' critério(s) automático(s). Revise o resumo antes de enviar.');return effective.join('\n');}catch(e){txt('jlCriteriaHint',e.message);return null;}
 }
 $id('jlSplitCriteria').addEventListener('click',organizeCriteria);
 $id('jlEditPropose').addEventListener('click',async()=>{
  if(!ghTree||window.JLPedido?.pendente('github'))return;
  const manual=(!revisionContext&&$id('jlManualFile').checked)||ghTree.automelhoria===true;
  const f=manual?ghTree.arquivos.find(v=>v.caminho===$id('jlRepoFile').value):{caminho:'__PROJETO__',blob:'AUTO',bytes:0};if(!f)return;
- let objetivo=$id('jlEditGoal').value.trim();if(!objetivo)return;const criterios=organizeCriteria();if(!criterios)return;
+ let objetivo=$id('jlEditGoal').value.trim();if(!objetivo)return;const criterios=organizeCriteria();if(!criterios){openGuide('jlEditCriteria');$id('jlEditCriteria').focus();return;}
  if($id('jlSemModelo')?.checked&&ghTree.automelhoria===true){txt('jlEditInfo','A automelhoria declarativa ainda não possui busca local homologada. Nenhuma chamada ao Groq será feita.');return;}
  if($id('jlSemModelo')?.checked){
   if(revisionContext){const feedback=$id('jlRevisionFeedback').value.trim();if(!feedback&&!revisionContext.retomada){txt('jlRevisionTitle','Descreva o que não funcionou.');return;}if(feedback)objetivo+='\nAjuste solicitado após o teste: '+feedback;if(objetivo.length>2000){txt('jlRevisionTitle','O pedido e o ajuste excedem o limite; encurte o texto.');return;}}
@@ -1992,7 +1998,7 @@ function startRevision(restoreFields=true){
  if(!ghTree||ghTree.repositorio!==r.repositorio||ghTree.commit!==r.commit_original){if(r.modo==='automelhoria'){txt('jlEditInfo','A automelhoria precisa ser reaberta na mesma revisão do registro.');openGuide('github-projetos');return;}ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};const sel=$id('jlRepoSelect');if(![...sel.children].some(x=>x.value===r.repositorio))sel.append(repoOption(r.repositorio,r.repositorio));sel.value=r.repositorio;txt('jlRepoInfo','Revisão original do candidato carregada: '+r.repositorio+' · '+r.commit_original.slice(0,12));}
  $id('jlManualFile').checked=false;
  const goal=$id('jlEditGoal'),crit=$id('jlEditCriteria');
- if(restoreFields){window.JLPedido?.limpar('github');if(r.pedido?.objetivo)goal.value=r.pedido.objetivo;if(r.pedido?.criterios)crit.value=r.pedido.criterios;}
+ if(restoreFields){window.JLPedido?.limpar('github');if(r.pedido?.objetivo)goal.value=r.pedido.objetivo;if(r.pedido?.criterios)crit.value=criteriosContinuidade(r.pedido.criterios);}
  const feedback=trialRows.filter(c=>c.sel.value==='REPROVADO').map(c=>'Não funcionou: '+c.descricao+(c.obs.value?' — '+c.obs.value:'')).join('; ');
  revisionContext={id:r.solicitacao,repo:r.repositorio,repoId:r.repositorio_id,conta:ghAccount,commit:r.commit_original,tag:r.tag,hash:r.aprovacao_sha256,checkpoint:r.checkpoint};
  $id('jlRevisionBox').hidden=false;txt('jlRevisionTitle','Corrigir a versão CP'+r.checkpoint+' — sem publicar');
