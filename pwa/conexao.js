@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='58c7eb0ebc431cbadf7cc7ba009c3a32703e1cdb0dee85c6632728aff803e5ac';
+const operationalSha256='2b0e6f509f0b0c10cd31af39b140e91dce870d326b7b12936f861f7b231352dd';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -810,7 +810,7 @@ async function retomarPedidoBloqueado(h){
   ghTree={repositorio:result.repositorio,commit:result.commit_original,arquivos:[],automelhoria:false,conta:result.conta,conta_id:result.conta_id,repositorio_id:result.repositorio_id};
  }catch(e){txt('jlHistoryStatus',e.message);result=null;}
  finally{ghBusy=false;controls();}
- if(result){openGuide('jlProgressCard');return ghDispatch('propor',{repositorio:result.repositorio,commit:result.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:result.pedido.objetivo,criterios:criteriosContinuidade(result.pedido.criterios),modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO'});}
+ if(result){openGuide('jlProgressCard');const layout=result.bloqueio==='EXECUCAO_LAYOUT_REPROVADA';const tag='jl-estado-cp-'+result.checkpoint+'-'+result.solicitacao;return ghDispatch('propor',{repositorio:result.repositorio,commit:result.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:result.pedido.objetivo,criterios:layout?result.pedido.criterios:criteriosContinuidade(result.pedido.criterios),modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO',...(layout?{release:tag,aprovacao:result.checkpoint_sha256,relatorio:JSON.stringify({schema:'jl-retomar-layout-v1',solicitacao_origem:result.solicitacao,checkpoint_sha256:result.checkpoint_sha256})}:{})});}
 }
 // Rascunho local da correção contém somente os campos editáveis, nunca
 // credenciais, planilhas, candidatos ou aprovações. A identidade é conferida
@@ -966,7 +966,7 @@ function estadoResumoAtual(){
  return a.titulo+(a.experiencia?' · Experiência '+a.experiencia:'')+' · '+a.estado+(reusable?' · '+reusable.competencias.length+' aprendizados regulatórios'+(operacional?' + '+operacional.competencias.length+' operacionais':''):'')+(a.ultima?' · Última publicação verificada: CP'+a.ultima.checkpoint:'');
 }
 const LIMITES_MEMORIA_JL=Object.freeze({competencias:120,bytes:110000,base64:160000});
-const LIMITES_MEMORIA_OPERACIONAL_JL=Object.freeze({competencias:192,bytes:136000,base64:192000});
+const LIMITES_MEMORIA_OPERACIONAL_JL=Object.freeze({competencias:256,bytes:192000,base64:264000});
 function learningCatalog(obj){
  if(!obj||obj.schema!=='jl-aprendizado-reutilizavel-v1'||obj.criadora!=='MARINA MARTINS COSTA'||!Number.isSafeInteger(obj.checkpoint)||obj.checkpoint<133||!Number.isSafeInteger(obj.execucao)||obj.publicacao_validada!==true||!Array.isArray(obj.rotas)||!['github_arquivo','github_arquivo_grande','github_projeto','local'].every(r=>obj.rotas.includes(r))||!Array.isArray(obj.competencias)||obj.competencias.length<1||obj.competencias.length>LIMITES_MEMORIA_JL.competencias)throw Error('Catálogo de aprendizado incompatível.');
  const ids=new Set();
