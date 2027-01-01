@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='c2ac05ceeef883780057018dcb267a22d64705ba619d3dd7a7e77b17004f229e';
+const operationalSha256='bf7bdcb6d7c0781dd250308e56ced85f3c722669e6379f425475858841de3f3c';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
