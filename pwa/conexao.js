@@ -209,7 +209,7 @@ let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,pr
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='51736da72d3029dd3f55dd2503fcdc24cff418a87669724d4d722c00a9a81473';
+const operationalSha256='58c7eb0ebc431cbadf7cc7ba009c3a32703e1cdb0dee85c6632728aff803e5ac';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
@@ -735,10 +735,33 @@ function renderMissionHistory(){
  }
  if(!rows.length)target.append(el('p',key?'Nenhuma missão corresponde à busca.':'Conecte-se para recuperar suas missões privadas.'));
 }
+const criacaoRecibosPath='/repos/'+REPO+'/contents/cloud/pwa/criacao_recibos.json?ref=main';
+const criacaoRecibosSha256='57e64645df4e188da4c97072871f9775d2cab4bc37da484cd1c2b4c878f9725d';
+function reciboCriacaoValido(x){
+ const r=x?.recibo,h=/^[a-f0-9]{64}$/,g=/^[a-f0-9]{40}$/,n=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
+ return Number.isSafeInteger(x?.execucao)&&x.execucao>0&&/^CP[0-9]+$/.test(x.checkpoint||'')&&r?.schema==='jl-aplicacao-criacao-privada-v1'&&['aplicado','ja_aplicado'].includes(r.estado)&&typeof r.repositorio==='string'&&n.test(r.repositorio)&&Number.isSafeInteger(r.repositorio_id)&&r.repositorio_id>0&&g.test(r.commit_original||'')&&g.test(r.commit_candidato||'')&&r.commit_original!==r.commit_candidato&&h.test(r.aprovacao_sha256||'')&&h.test(r.sha256_zip||'')&&h.test(r.sha256_manifesto||'')&&h.test(r.readback_sha256||'')&&r.ramo_candidato==='jl-candidato-criacao-'+r.aprovacao_sha256.slice(0,16)&&r.ramo_restauracao==='jl-restauracao-criacao-'+r.aprovacao_sha256.slice(0,16)&&r.main_preservada===true&&r.aplicado_em_main===false&&r.publicado===false&&Number.isSafeInteger(r.arquivos_verificados)&&r.arquivos_verificados>0&&r.arquivos_verificados<=200&&r.origem&&['cp390_run','cp390_artefato','cp394_run','cp394_artefato'].every(k=>Number.isSafeInteger(r.origem[k])&&r.origem[k]>0);
+}
+async function atualizarRecibosCriacao(){
+ const box=$id('jlCreationReceipts');if(!box)return;box.replaceChildren();if(!key||!data){box.append(el('p','Conecte-se para consultar a aplicação privada.'));return;}
+ const session=key;
+ try{
+  const f=await api(criacaoRecibosPath);if(!f||f.path!=='cloud/pwa/criacao_recibos.json'||f.encoding!=='base64'||typeof f.content!=='string'||f.content.length>160000||! /^[a-f0-9]{40}$/.test(f.sha||''))throw Error('Recibo indisponível.');
+  const raw=Uint8Array.from(atob(f.content.replace(/\s/g,'')),x=>x.charCodeAt(0)),head=new TextEncoder().encode('blob '+raw.length+'\0'),all=new Uint8Array(head.length+raw.length);all.set(head);all.set(raw,head.length);
+  if(raw.length!==f.size||raw.length>110000||hexBytes(await crypto.subtle.digest('SHA-1',all))!==f.sha||hexBytes(await crypto.subtle.digest('SHA-256',raw))!==criacaoRecibosSha256)throw Error('Recibo divergente.');
+  const d=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));if(d.schema!=='jl-recibos-criacao-v1'||d.criadora!=='MARINA MARTINS COSTA'||!Array.isArray(d.recibos)||d.recibos.length>50||!d.recibos.every(reciboCriacaoValido))throw Error('Catálogo de recibos inválido.');
+  if(new Set(d.recibos.map(x=>x.execucao)).size!==d.recibos.length)throw Error('Recibos duplicados.');
+  if(key!==session)return;
+  for(const x of d.recibos){
+   const r=x.recibo,card=el('div','');card.className='statuscard';card.append(el('strong','Aplicação de criação em candidato privado · '+x.checkpoint),el('p',r.repositorio+' · '+r.arquivos_verificados+' arquivos verificados'),el('p','Main original e ponto de restauração preservados. Não publicado.'),el('p','Candidato: '+r.ramo_candidato),el('p','Restauração: '+r.ramo_restauracao));
+   const a=el('a','Ver ramo candidato privado ↗');a.href='https://github.com/'+r.repositorio+'/tree/'+encodeURIComponent(r.ramo_candidato);a.target='_blank';a.rel='noopener noreferrer';const b=el('a','Consultar prova da aplicação ↗');b.href='https://github.com/'+REPO+'/actions/runs/'+x.execucao;b.target='_blank';b.rel='noopener noreferrer';card.append(a,b);box.append(card);
+  }
+ }catch{if(key===session)box.replaceChildren(el('p','Nenhum recibo de aplicação de criação confirmado.')); }
+}
 async function recoverReviews(){
  if(!key||!data||busy||ghBusy||ghRequest)return;ghBusy=true;controls();txt('jlHistoryStatus','Consultando missões privadas…');
  try{
   await refreshLearning();
+  await atualizarRecibosCriacao();
   let releases=[],truncated=false;
   for(let page=1;page<=5;page++){const batch=await api('/repos/'+REPO+'/releases?per_page=100&page='+page);if(!Array.isArray(batch))throw Error('Histórico indisponível.');releases.push(...batch);if(batch.length<100)break;if(page===5)truncated=true;}
   const parsed=[];for(const v of releases){try{parsed.push({v,d:JSON.parse(v.body)});}catch{}}
@@ -1032,7 +1055,7 @@ function controls(){const connected=!!key&&!!data;
  if(connected&&(requestId||ghRequest)){$id('jlRunStatus').disabled=true;$id('jlRunSkill').disabled=true;}
  if(typeof ghControls==='function')ghControls();if(typeof nextGuide==='function')nextGuide();
 }
-function disconnect(){document.querySelectorAll('details[data-jl-report],details.jl-relatorio-privado').forEach(e=>e.remove());historyDirty=false;historyRefreshAfterPublish=false;previewVerified=null;previewContext=null;const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();reusable=null;operacional=null;resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];personalRepos=[];ghAccount='pessoal';ghRequestAccount='pessoal';ghRequestProject=null;if($id('jlContaGithub'))$id('jlContaGithub').value='pessoal';window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
+function disconnect(){if($id('jlCreationReceipts'))$id('jlCreationReceipts').replaceChildren(el('p','Conecte-se para consultar a aplicação privada.'));document.querySelectorAll('details[data-jl-report],details.jl-relatorio-privado').forEach(e=>e.remove());historyDirty=false;historyRefreshAfterPublish=false;previewVerified=null;previewContext=null;const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();reusable=null;operacional=null;resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];personalRepos=[];ghAccount='pessoal';ghRequestAccount='pessoal';ghRequestProject=null;if($id('jlContaGithub'))$id('jlContaGithub').value='pessoal';window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
  $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlHistoricalSummary','Histórico indisponível enquanto desconectado.');txt('jlPrivateRun','Nenhuma execução solicitada.');renderLearning();controls();}
 async function api(path,opt={}){
  if(!officialOrigin())throw Error('Origem não autorizada; nenhuma consulta enviada.');
@@ -1762,7 +1785,7 @@ function linkCriacao(tag){
 function mostrarCriacaoPrivada(r,tag){
  if(!criacaoPreparada(r,tag))return false;
  const box=$id('jlNextStep');if(!box)return false;
- box.hidden=false;box.replaceChildren(el('h3','Criação homologada em laboratório'),el('p','Dois aplicativos integrados preparados e testados com dados fictícios. Quatro etapas de prova aprovadas; nenhum sistema publicado ou alterado.'),el('p','O arquivo privado contém a implementação executável em laboratório, relatórios e instruções. Cópia publicada ou implantação real ainda não homologadas.'),linkCriacao(tag),el('p','Próxima etapa: homologar aplicação de novos arquivos; não use o fluxo de publicação de uma edição existente.'));
+ box.hidden=false;box.replaceChildren(el('h3','Criação homologada em laboratório'),el('p','Dois aplicativos integrados preparados e testados com dados fictícios. Quatro etapas de prova aprovadas; nenhum sistema publicado ou alterado.'),el('p','O arquivo privado contém a implementação executável em laboratório, relatórios e instruções. Cópia publicada ou implantação real ainda não homologadas.'),linkCriacao(tag),el('p','O fluxo de aplicação de criação tem autorização e recibo próprios. Consulte Aplicações de criação no Histórico; não use o fluxo de edição ou publicação.'));
  txt('jlEditInfo','Criação em laboratório aprovada · checkpoint '+r.checkpoint+' · publicação bloqueada com segurança.');return true;
 }
 function mostrarContratoWeb(r,box){
