@@ -810,7 +810,7 @@ function clearCandidate(message='Aguardando o resultado. As opções de teste ap
 }
 function avisoVisualIntent(r){
  const t=String(r?.pedido?.objetivo||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- return r?.estado==='bloqueada'&&r?.bloqueio==='EXECUCAO_LAYOUT_REPROVADA'&&['REFERENCIA_VISUAL_NAO_UNIVOCA','REFERENCIA_AVISO_ESCOLHER','AVISO_COMPONENTE_NAO_SUPORTADO','AVISO_ALVO_FORMATO_NAO_SUPORTADO'].includes(r.falha_layout)&&/\b(avisos?|notificac\w*|alertas?|push)\b/.test(t)&&/\b(layout|visual|padrao|igual|aparencia|estilo)\b/.test(t)&&!/(segundo plano|app fechado|aplicativo fechado|notificacao nativa|enviar push)/.test(t);
+ return r?.estado==='bloqueada'&&r?.bloqueio==='EXECUCAO_LAYOUT_REPROVADA'&&['REFERENCIA_VISUAL_NAO_UNIVOCA','REFERENCIA_AVISO_ESCOLHER','AVISO_COMPONENTE_NAO_SUPORTADO','AVISO_ALVO_FORMATO_NAO_SUPORTADO'].includes(r.falha_layout)&&/\b(avisos?|notificac\w*|alertas?|push|confirmacao|confirmacoes|confirmar|caixas? de dialogo)\b/.test(t)&&/\b(layout|visual|padrao|igual|aparencia|estilo|padroniz\w*)\b/.test(t)&&!/(segundo plano|app fechado|aplicativo fechado|notificacao nativa|enviar push)/.test(t);
 }
 function avisoPointer(r,tag){
  return {tag,id:r.solicitacao,checkpoint:r.checkpoint,sha:r.checkpoint_sha256,repo:r.repositorio,repoId:r.repositorio_id,commit:r.commit_original};
@@ -835,7 +835,7 @@ function mostrarReferenciaAviso(r,tag,{auto=true,loaded=false,error=''}={}){
  const choose=el('select','');choose.id='jlAvisoReferencia';choose.setAttribute('aria-label','Projeto de referência dos avisos');
  const status=el('p','');status.id='jlAvisoCatalogoStatus';status.setAttribute('role','status');
  const refresh=el('button','Carregar projetos');refresh.type='button';refresh.id='jlAvisoCarregar';refresh.className='secondary';
- const prepare=el('button','Preparar aviso visual');prepare.id='jlAvisoResume';prepare.type='button';prepare.className='primary';prepare.disabled=true;
+ const prepare=el('button',/\b(confirmacao|confirmacoes|confirmar|caixas? de dialogo)\b/.test(goal)?'Preparar confirmações visuais':'Preparar aviso visual');prepare.id='jlAvisoResume';prepare.type='button';prepare.className='primary';prepare.disabled=true;
  const linked=()=>box.contains(choose)&&key&&data;
  const valid=()=>refs.some(x=>x.nome===choose.value)&&ghAccount==='pessoal'&&(!fixed||fixed===choose.value);
  function filter(){
