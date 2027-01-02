@@ -1129,12 +1129,15 @@ function jlCredentialAvailable(){
 async function startConnection(){
  openGuide('competencias');
  if(key&&data)return;
- const f=$id('jlPrivateToken');
+ const f=$id('jlPrivateToken'),section=$id('competencias');
+ // Make the result of the CTA visible immediately; never leave the operator
+ // looking at the hero while the native password manager waits.
+ section.hidden=false;section.scrollIntoView({behavior:'instant',block:'center'});
+ f.focus({preventScroll:true});
  if(!officialOrigin()){txt('jlPrivateMessage','Use o endereço oficial para conectar com segurança.');return;}
- // O gesto explícito abre a recuperação mediada pelo gerenciador. Sem
- // credencial cadastrada, o campo recebe foco e oferece instrução visível.
+ txt('jlPrivateMessage',f.value.trim()?'Conectando ao núcleo privado…':jlCredentialAvailable()?'Selecione a chave no gerenciador de senhas. Se não aparecer, informe-a no campo abaixo.':'Informe a chave restrita e clique em Conectar Jean Luc.');
  if(f.value.trim()||jlCredentialAvailable())await connect();
- if(!key&&!busy){f.focus({preventScroll:true});if(!$id('jlPrivateMessage').textContent)txt('jlPrivateMessage','Informe sua chave restrita e clique em Conectar Jean Luc.');}
+ if(!key&&!busy){section.scrollIntoView({behavior:'instant',block:'center'});f.focus({preventScroll:true});if(!$id('jlPrivateMessage').textContent)txt('jlPrivateMessage','Informe sua chave restrita e clique em Conectar Jean Luc.');}
 }
 function jlCredentialUi(){
  const yes=jlCredentialAvailable();$id('jlRememberWrap').hidden=!yes;
@@ -1150,7 +1153,13 @@ async function connect(){
   if(!v){
    if(!jlCredentialAvailable()){txt('jlPrivateMessage','Preencha a chave restrita ou cole do gerenciador de senhas.');return;}
    let c;
-   try{c=await navigator.credentials.get({password:true,mediation:'required'});}catch{txt('jlPrivateMessage','Não foi possível abrir a chave salva. Informe a chave manualmente ou use o gerenciador de senhas.');return;}
+   const credAbort=typeof AbortController==='function'?new AbortController():null;
+   let credTimer;
+   try{
+    const query=navigator.credentials.get({password:true,mediation:'required',...(credAbort?{signal:credAbort.signal}:{})});
+    c=await Promise.race([query,new Promise(resolve=>{credTimer=setTimeout(()=>{credAbort?.abort();resolve(null);},20000)})]);
+   }catch{txt('jlPrivateMessage','Não foi possível abrir a chave salva. Informe a chave manualmente ou use o gerenciador de senhas.');return;}
+   finally{clearTimeout(credTimer);}
    if(!c){txt('jlPrivateMessage','Nenhuma chave selecionada. Informe a sua chave restrita se ainda não a salvou.');return;}
    if(c.type!=='password'||c.id!==JL_CREDENTIAL_ID||typeof c.password!=='string'){txt('jlPrivateMessage','Selecione somente a credencial Jean Luc. Nenhuma tentativa de conexão foi realizada.');return;}
    v=c.password;remember=false;c=null;
