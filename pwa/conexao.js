@@ -206,6 +206,12 @@ const statusPath='/repos/'+REPO+'/contents/cloud/pwa/status.json?ref=main';
 const workflow='/repos/'+REPO+'/actions/workflows/jean-luc-pwa.yml';
 const ops=new Set(['status','testar_competencia']);
 let key=null,data=null,requestId=null,timer=null,last=0,busy=false,runId=null,privateOp=null;
+// CP450: memória volátil; atividade real preserva a sessão durante o trabalho.
+const JL_IDLE_MS=2*60*60*1000, JL_MAX_SESSION_MS=12*60*60*1000;
+let sessionStarted=0;
+function sessionExpired(now=Date.now()){return !!key&&(now-last>=JL_IDLE_MS||now-sessionStarted>=JL_MAX_SESSION_MS);}
+function registerActivity(event){if(key&&data&&event.isTrusted&&document.visibilityState==='visible'&&!sessionExpired())last=Date.now();}
+
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
@@ -399,7 +405,7 @@ function openGuide(id){
 }
 function nextGuide(){
  const action=$id('jlNextAction'),hint=$id('jlNextHint');if(!action||!hint)return;
- let id='competencias',label='Começar: conectar ao GitHub →',detail='Conecte uma vez para começar.';
+ let id='competencias',label='Começar: conectar ao GitHub →',detail='Conecte uma vez para começar. Se já salvou a chave, o botão abre o gerenciador de senhas.';
  if(key&&data){
   if(ghRequest||ghBusy||requestId||busy){id='jlProgressCard';label='Acompanhar execução →';detail='Jean Luc está trabalhando. Não repita o pedido.';}
   else if(revisionContext){id='jlRevisionFeedback';label='Continuar correção →';detail='A versão anterior foi preservada. Complete o que precisa mudar.';}
@@ -1043,7 +1049,7 @@ function renderSettings(){
  txt('jlSettingsMemory',estadoResumoAtual());
  $id('jlSettingsDisconnect').disabled=!active||locked;$id('jlSettingsRefresh').disabled=!active||locked;
 }
-$id('jlSettingsConnect').addEventListener('click',()=>openGuide('competencias'));
+$id('jlSettingsConnect').addEventListener('click',()=>{if(key&&data){openGuide('competencias');return;}void startConnection();});
 $id('jlSettingsDisconnect').addEventListener('click',()=>disconnect());
 $id('jlSettingsRefresh').addEventListener('click',async()=>{if(!key||!data||busy||ghBusy||ghRequest)return;busy=true;controls();try{await refresh();}catch(e){txt('jlSettingsMemory',e.message);}finally{busy=false;controls();}});
 $id('jlSettingsSkills').addEventListener('click',()=>{const d=$id('jlPrivateInfo')?.closest?.('details');if(d)d.open=true;openGuide('jlPrivateInfo');});
@@ -1056,11 +1062,11 @@ function controls(){const connected=!!key&&!!data;
  if(connected&&(requestId||ghRequest)){$id('jlRunStatus').disabled=true;$id('jlRunSkill').disabled=true;}
  if(typeof ghControls==='function')ghControls();if(typeof nextGuide==='function')nextGuide();
 }
-function disconnect(){if($id('jlCreationReceipts'))$id('jlCreationReceipts').replaceChildren(el('p','Conecte-se para consultar a aplicação privada.'));document.querySelectorAll('details[data-jl-report],details.jl-relatorio-privado').forEach(e=>e.remove());historyDirty=false;historyRefreshAfterPublish=false;previewVerified=null;previewContext=null;const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();reusable=null;operacional=null;resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];personalRepos=[];ghAccount='pessoal';ghRequestAccount='pessoal';ghRequestProject=null;if($id('jlContaGithub'))$id('jlContaGithub').value='pessoal';window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;clearInterval(timer);timer=null;
+function disconnect(){if($id('jlCreationReceipts'))$id('jlCreationReceipts').replaceChildren(el('p','Conecte-se para consultar a aplicação privada.'));document.querySelectorAll('details[data-jl-report],details.jl-relatorio-privado').forEach(e=>e.remove());historyDirty=false;historyRefreshAfterPublish=false;previewVerified=null;previewContext=null;const modal=$id('jlPreviewDialog');if(modal?.open)modal.close();reusable=null;operacional=null;resetRevision();latestPrivate=null;missionHistory=[];recoverable=[];key=null;renderMissionHistory();$id('jlRecoverSelect').replaceChildren();txt('jlHistoryStatus','Conecte-se para consultar missões privadas.');key=null;data=null;requestId=null;runId=null;busy=false;ghRequest=null;ghOperation=null;ghRepos=[];personalRepos=[];ghAccount='pessoal';ghRequestAccount='pessoal';ghRequestProject=null;if($id('jlContaGithub'))$id('jlContaGithub').value='pessoal';window.dispatchEvent(new CustomEvent('jl-catalogo-desconectado'));ghTree=null;editResult=null;ghFlow=null;ghBusy=false;clearInterval(ghTimer);ghTimer=null;resetRepoPanel();last=0;sessionStarted=0;clearInterval(timer);timer=null;
  $id('jlPrivateToken').value='';txt('jlPrivateState','Desconectado');clear('jlPrivateSkills');txt('jlPrivateInfo','Conecte-se para consultar as competências aprovadas e o checkpoint.');txt('jlHistoricalSummary','Histórico indisponível enquanto desconectado.');txt('jlPrivateRun','Nenhuma execução solicitada.');renderLearning();controls();}
 async function api(path,opt={}){
  if(!officialOrigin())throw Error('Origem não autorizada; nenhuma consulta enviada.');
- if(!key||Date.now()-last>15*60*1000){disconnect();throw Error('Sessão encerrada. Conecte novamente.');}
+ if(!key||sessionExpired()){disconnect();throw Error('Sessão encerrada. Conecte novamente.');}
  if(!path.startsWith('/repos/'+REPO+'/')&&path!=='/repos/'+REPO)throw Error('Destino não permitido.');
  last=Date.now();
  const controller=typeof AbortController==='function'?new AbortController():null;const timeout=controller?setTimeout(()=>controller.abort(),20000):null;let r;try{r=await fetch(API+path,{...(controller?{signal:controller.signal}:{}),method:opt.method||'GET',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+key,...(opt.body?{'Content-Type':'application/json'}:{})},body:opt.body?JSON.stringify(opt.body):undefined,cache:'no-store',credentials:'omit',redirect:'error'});}finally{if(timeout!==null)clearTimeout(timeout);}
@@ -1120,6 +1126,16 @@ const JL_TOKEN_PATTERN=/^github_pat_[A-Za-z0-9_]{40,250}$/;
 function jlCredentialAvailable(){
  return officialOrigin()&&typeof window.PasswordCredential==='function'&&typeof navigator.credentials?.get==='function'&&typeof navigator.credentials?.store==='function';
 }
+async function startConnection(){
+ openGuide('competencias');
+ if(key&&data)return;
+ const f=$id('jlPrivateToken');
+ if(!officialOrigin()){txt('jlPrivateMessage','Use o endereço oficial para conectar com segurança.');return;}
+ // O gesto explícito abre a recuperação mediada pelo gerenciador. Sem
+ // credencial cadastrada, o campo recebe foco e oferece instrução visível.
+ if(f.value.trim()||jlCredentialAvailable())await connect();
+ if(!key&&!busy){f.focus({preventScroll:true});if(!$id('jlPrivateMessage').textContent)txt('jlPrivateMessage','Informe sua chave restrita e clique em Conectar Jean Luc.');}
+}
 function jlCredentialUi(){
  const yes=jlCredentialAvailable();$id('jlRememberWrap').hidden=!yes;
  txt('jlCredentialHint',yes?'Se já salvou, deixe a chave vazia e toque em Conectar. O navegador pode solicitar confirmação. Para remover a chave salva, use o gerenciador de senhas do navegador.':'Este navegador não oferece recuperação da chave pelo aplicativo. Use seu gerenciador de senhas para preencher a chave. O JL não salva tokens no armazenamento.');
@@ -1140,7 +1156,7 @@ async function connect(){
    v=c.password;remember=false;c=null;
   }
   if(!JL_TOKEN_PATTERN.test(v)){txt('jlPrivateMessage','Use um token fine-grained do GitHub, não o token clássico.');return;}
-  key=v;last=Date.now();
+  key=v;last=Date.now();sessionStarted=last;
   const repo=await api('/repos/'+REPO);if(!validCore(repo))throw Error('Repositório privado divergente.');
   await refresh();txt('jlPrivateMessage','Conexão autenticada. A chave permanece apenas nesta sessão do Jean Luc.');
   if(remember&&jlCredentialAvailable()&&key===v&&data){
@@ -2087,10 +2103,13 @@ $id('jlConnect').addEventListener('click',connect);
 $id('jlDisconnect').addEventListener('click',()=>{disconnect();txt('jlPrivateMessage','Sessão encerrada.');});
 $id('jlRefresh').addEventListener('click',async()=>{if(busy)return;busy=true;controls();try{await refresh();txt('jlPrivateMessage','Memória atualizada.');}catch(e){txt('jlPrivateMessage',e.message);}finally{busy=false;controls();}});
 $id('jlRunStatus').addEventListener('click',()=>dispatch('status'));$id('jlRunSkill').addEventListener('click',()=>dispatch('testar_competencia'));
-$id('jlCheckRun').addEventListener('click',check);window.addEventListener('pagehide',disconnect);
-setInterval(()=>{if(key&&Date.now()-last>15*60*1000){disconnect();txt('jlPrivateMessage','Sessão encerrada por inatividade.');}},30000);
-for(const link of document.querySelectorAll?.('a[href^="#"]')||[]){link.addEventListener?.('click',e=>{const h=link.getAttribute?.('href');if(h&&/^#[A-Za-z0-9_-]+$/.test(h)){e?.preventDefault?.();openGuide(h.slice(1));}});}
-$id('jlNextAction')?.addEventListener('click',()=>{const h=$id('jlNextAction').href;const id=String(h||'').split('#').at(-1);if(id)openGuide(id);});
+$id('jlCheckRun').addEventListener('click',check);window.addEventListener('pagehide',e=>{if(!e.persisted)disconnect();});
+window.addEventListener('pageshow',()=>{if(sessionExpired()){disconnect();txt('jlPrivateMessage','Sessão encerrada. Conecte novamente.');}});
+document.addEventListener('pointerdown',registerActivity,{passive:true});
+document.addEventListener('keydown',registerActivity);
+setInterval(()=>{if(sessionExpired()){disconnect();txt('jlPrivateMessage','Sessão encerrada por segurança. Conecte novamente.');}},30000);
+for(const link of document.querySelectorAll?.('a[href^="#"]')||[]){if(link.id==='jlNextAction')continue;link.addEventListener?.('click',e=>{const h=link.getAttribute?.('href');if(h&&/^#[A-Za-z0-9_-]+$/.test(h)){e?.preventDefault?.();openGuide(h.slice(1));}});}
+$id('jlNextAction')?.addEventListener('click',e=>{e.preventDefault();if(!key||!data){void startConnection();return;}const h=$id('jlNextAction').href;const id=String(h||'').split('#').at(-1);if(id)openGuide(id);});
 $id('jlSuggestFile')?.addEventListener('click',suggestForGoal);
 $id('jlManualFile')?.addEventListener('change',controls);
 function resetRevision(){revisionContext=null;$id('jlRevisionBox').hidden=true;$id('jlRevisionFeedback').value='';}
