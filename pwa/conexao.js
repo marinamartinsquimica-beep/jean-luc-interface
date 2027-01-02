@@ -810,7 +810,7 @@ function clearCandidate(message='Aguardando o resultado. As opções de teste ap
 }
 function avisoVisualIntent(r){
  const t=String(r?.pedido?.objetivo||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- return r?.estado==='bloqueada'&&r?.bloqueio==='EXECUCAO_LAYOUT_REPROVADA'&&['REFERENCIA_VISUAL_NAO_UNIVOCA','REFERENCIA_AVISO_ESCOLHER','AVISO_COMPONENTE_NAO_SUPORTADO'].includes(r.falha_layout)&&/\b(avisos?|notificac\w*|alertas?|push)\b/.test(t)&&/\b(layout|visual|padrao|igual|aparencia|estilo)\b/.test(t)&&!/(segundo plano|app fechado|aplicativo fechado|notificacao nativa|enviar push)/.test(t);
+ return r?.estado==='bloqueada'&&r?.bloqueio==='EXECUCAO_LAYOUT_REPROVADA'&&['REFERENCIA_VISUAL_NAO_UNIVOCA','REFERENCIA_AVISO_ESCOLHER','AVISO_COMPONENTE_NAO_SUPORTADO','AVISO_ALVO_FORMATO_NAO_SUPORTADO'].includes(r.falha_layout)&&/\b(avisos?|notificac\w*|alertas?|push)\b/.test(t)&&/\b(layout|visual|padrao|igual|aparencia|estilo)\b/.test(t)&&!/(segundo plano|app fechado|aplicativo fechado|notificacao nativa|enviar push)/.test(t);
 }
 function avisoPointer(r,tag){
  return {tag,id:r.solicitacao,checkpoint:r.checkpoint,sha:r.checkpoint_sha256,repo:r.repositorio,repoId:r.repositorio_id,commit:r.commit_original};
@@ -829,23 +829,26 @@ function avisoSearch(s){return String(s).normalize('NFD').replace(/[\u0300-\u036
 function mostrarReferenciaAviso(r,tag,{auto=true,loaded=false,error=''}={}){
  if(!avisoVisualIntent(r)||ownerOf(r)!==ACCOUNT_OWNER.pessoal||!validAvisoPointer(avisoPointer(r,tag)))return false;
  const box=$id('jlNextStep');if(!box)return false;box.hidden=false;
- const refs=avisoRefs(r),pointer=avisoPointer(r,tag);
+ const refs=avisoRefs(r),pointer=avisoPointer(r,tag),fixed=r.falha_layout==='AVISO_ALVO_FORMATO_NAO_SUPORTADO'?r.aviso_continuidade?.reference:null;
+ const goal=avisoSearch(r.pedido.objetivo);const named=refs.filter(x=>{const n=avisoSearch(avisoNome(x.nome));return n.length>4&&(' '+goal+' ').includes(' '+n+' ')});const preselect=fixed|| (named.length===1?named[0].nome:null);
  const search=el('input','');search.type='search';search.id='jlAvisoBusca';search.placeholder='Pesquisar projeto (ex.: Romaneio)';search.setAttribute('aria-label','Pesquisar projeto de referência');
  const choose=el('select','');choose.id='jlAvisoReferencia';choose.setAttribute('aria-label','Projeto de referência dos avisos');
  const status=el('p','');status.id='jlAvisoCatalogoStatus';status.setAttribute('role','status');
  const refresh=el('button','Carregar projetos');refresh.type='button';refresh.id='jlAvisoCarregar';refresh.className='secondary';
  const prepare=el('button','Preparar aviso visual');prepare.id='jlAvisoResume';prepare.type='button';prepare.className='primary';prepare.disabled=true;
  const linked=()=>box.contains(choose)&&key&&data;
- const valid=()=>refs.some(x=>x.nome===choose.value)&&ghAccount==='pessoal';
+ const valid=()=>refs.some(x=>x.nome===choose.value)&&ghAccount==='pessoal'&&(!fixed||fixed===choose.value);
  function filter(){
-  const chosen=choose.value,q=avisoSearch(search.value),visible=refs.filter(x=>avisoSearch(avisoNome(x.nome)+' '+x.nome).includes(q));
+  const chosen=choose.value||preselect||'',q=avisoSearch(search.value),visible=refs.filter(x=>avisoSearch(avisoNome(x.nome)+' '+x.nome).includes(q));
   choose.replaceChildren(repoOption('','Selecione o projeto de referência'));
   for(const x of visible)choose.append(repoOption(x.nome,avisoNome(x.nome)+(avisoNome(x.nome)===x.nome?'':' · '+x.nome)+(x.privado?' (privado)':' (público)')));
   if(visible.some(x=>x.nome===chosen))choose.value=chosen;
   search.disabled=!refs.length;choose.disabled=!visible.length;prepare.disabled=!valid();
-  status.textContent=error||(!refs.length?(loaded?'Não há projetos de referência autorizados nesta conta. Atualize a lista após conceder acesso.':'Carregando a lista autorizada do GitHub. O pedido continuará aqui.'):(visible.length?visible.length+' projeto(s) disponível(is). Selecione um da lista.'+(!personalRefsComplete?' A resposta do GitHub é parcial.':''):'Nenhum projeto encontrado para a pesquisa.'));
+  status.textContent=error||(fixed&&refs.length?'A referência já foi confirmada. O formato do projeto não estava suportado. Diagnóstico: '+String(r.diagnostico||'Não identificado') : '')||(!refs.length?(loaded?'Não há projetos de referência autorizados nesta conta. Atualize a lista após conceder acesso.':'Carregando a lista autorizada do GitHub. O pedido continuará aqui.'):(visible.length?visible.length+' projeto(s) disponível(is). Selecione um da lista.'+(!personalRefsComplete?' A resposta do GitHub é parcial.':''):'Nenhum projeto encontrado para a pesquisa.'));
  }
  filter();search.addEventListener('input',filter);choose.addEventListener('change',()=>{prepare.disabled=!valid()});
+ if(fixed){search.hidden=true;choose.disabled=true;prepare.textContent='Retomar a mesma referência';}
+ 
  refresh.textContent=refs.length||loaded?'Atualizar lista de projetos':'Carregar projetos';
  const load=async()=>{
   if(!linked()||busy||ghBusy||ghRequest||requestId)return;
@@ -860,7 +863,7 @@ function mostrarReferenciaAviso(r,tag,{auto=true,loaded=false,error=''}={}){
   const payload={schema:'jl-retomar-aviso-v1',solicitacao_origem:r.solicitacao,checkpoint_sha256:r.checkpoint_sha256,reference:reference.nome};
   await ghDispatch('propor',{repositorio:r.repositorio,commit:r.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:r.pedido.objetivo,criterios:r.pedido.criterios,modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO',release:tag,aprovacao:r.checkpoint_sha256,relatorio:JSON.stringify(payload)});
  }catch(e){txt('jlRepoMessage',String(e.message||e));prepare.disabled=!valid();}});
- box.replaceChildren(el('h3','Escolher referência dos avisos'),el('p','Pedido preservado: '+r.pedido.objetivo),el('p','Pesquise e selecione o projeto de referência. O JL consultará os avisos informativos, preservando confirmações, botões existentes, laudos e atualização. Nenhuma publicação será iniciada.'),search,choose,status,refresh,prepare);
+ box.replaceChildren(el('h3','Escolher referência dos avisos'),el('p','Pedido preservado: '+r.pedido.objetivo),el('p',r.falha_layout==='AVISO_COMPONENTE_NAO_SUPORTADO'?'A tentativa anterior foi interrompida: '+String(r.diagnostico||'Formato do projeto não suportado.') : 'Escolha confirmada somente quando iniciar a preparação.'),el('p','Pesquise e selecione o projeto de referência. O JL consultará os avisos informativos, preservando confirmações, botões existentes, laudos e atualização. Nenhuma publicação será iniciada.'),search,choose,status,refresh,prepare);
  openGuide('jlReviewPanel');
  if(!refs.length&&auto&&!loaded&&!error)setTimeout(()=>{if(linked()&&!busy&&!ghBusy&&!ghRequest&&!requestId)void load()},0);
  return true;
