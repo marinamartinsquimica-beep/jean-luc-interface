@@ -215,7 +215,7 @@ function registerActivity(event){if(key&&data&&event.isTrusted&&document.visibil
 let reusable=null,operacional=null;
 const learningPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado.json?ref=main';
 const operationalPath='/repos/'+REPO+'/contents/cloud/pwa/aprendizado_operacional.json?ref=main';
-const operationalSha256='ed9e63efcf1c55048481fcd9d1c8aaf562f5d3002109aa44d6d473de177994aa';
+const operationalSha256='5095a56cf616c04cd23f2e23ed141b3ec54348d7a5e6168b18fc68a2de0eb6a9';
 let ghRequest=null,ghOperation=null,ghTimer=null,ghBusy=false,ghRepos=[],ghTree=null,editResult=null,ghFlow=null,ghRunId=null,ghStarted=0,ghApplyTarget=null;
 let publishReceipt=null,publishedReceipt=null;
 let previewVerified=null,previewContext=null;
