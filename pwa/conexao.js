@@ -1835,6 +1835,13 @@ async function webMetricFields(r,tag,page,jsonText){
  fields.relatorio=JSON.stringify(payload);if(new TextEncoder().encode(fields.relatorio).length>12000)throw Error('Contrato muito extenso.');
  return fields;
 }
+function webFunctionalFields(r,tag){
+ const pages=r?.web_route?.pages;
+ if(!Array.isArray(pages)||!pages.length)return null;
+ const fields=webContinuityFields(r,tag,pages[0]);if(!fields)return null;
+ const payload=JSON.parse(fields.relatorio);payload.page='AUTO';payload.operation='formulario_html';
+ fields.relatorio=JSON.stringify(payload);return fields;
+}
 function mostrarWebContinuity(r,tag){
  const pages=r?.web_route?.pages;
  if(!Array.isArray(pages)||!pages.length||!webContinuityFields(r,tag,pages[0]))return false;
@@ -1859,7 +1866,19 @@ function mostrarWebContinuity(r,tag){
    await ghDispatch('propor',fields);
   }catch(e){txt('jlRepoMessage',String(e.message||e));enable();}
  });
- box.replaceChildren(el('h3','Solução disponível para avaliação'),el('p','Pedido preservado: '+r.pedido.objetivo),el('p','Escolha uma solução comprovada para esta página. O indicador requer um contrato de exemplos explícito. Nenhuma solução é aplicada sem sua confirmação.'),choose,operation,contractBox,note,button,el('p','Se essa alternativa não atende ao pedido, não confirme. Nenhuma publicação será iniciada.'));
+ const functional=el('button','Preparar ajuste do pedido original');functional.type='button';functional.className='primary';functional.id='jlWebFunctionalResume';
+ functional.addEventListener('click',async()=>{
+  if(ghBusy||ghRequest||!key||!data)return;
+  functional.disabled=true;try{
+   const fields=webFunctionalFields(r,tag);if(!fields)throw Error('Pedido original divergente.');
+   const owner=ownerOf(r)==='radar-regulatorio'?'organizacao':'pessoal';if(ghAccount!==owner)switchAccount(owner);
+   assertResultAccount(r,owner,owner==='organizacao'?{nome:r.repositorio,id:r.repositorio_id}:null);
+   ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
+   await ghDispatch('propor',fields);
+  }catch(e){txt('jlRepoMessage',String(e.message||e));functional.disabled=false;}
+ });
+ const alternatives=el('details','');alternatives.append(el('summary','Outras soluções, somente se corresponderem ao pedido'),choose,operation,contractBox,note,button);
+ box.replaceChildren(el('h3','Retomar pedido original'),el('p','Pedido preservado: '+r.pedido.objetivo),el('p','O JL localizará os campos e consultará referências autorizadas quando solicitadas. Nenhuma publicação será iniciada.'),functional,alternatives,el('p','Se essa alternativa não atende ao pedido, não confirme. Nenhuma publicação será iniciada.'));
  openGuide('jlReviewPanel');
  return true;
 }
