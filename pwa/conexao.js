@@ -1808,27 +1808,42 @@ function webContinuityFields(r,tag,page){
  if(typeof w.request?.objective!=='string'||w.request.objective!==r.pedido?.objetivo||!w.request.objective||w.request.objective.length>2000||typeof w.request.criteria!=='string'||w.request.criteria.length>2000)return null;
  return {repositorio:r.repositorio,commit:r.commit_original,arquivo:'__PROJETO__',blob:'AUTO',objetivo:w.request.objective,criterios:w.request.criteria,modo:'externo',confirmar:'AUTORIZO_AUTONOMIA_SEM_MODELO',release:tag,aprovacao:r.checkpoint_sha256,relatorio:JSON.stringify({schema:'jl-web-continuar-v1',solicitacao_origem:r.solicitacao,checkpoint_sha256:r.checkpoint_sha256,web_route_sha256:w.integridade_sha256,page,operation:'acessibilidade_html'})};
 }
+function webCanonical(v){if(Array.isArray(v))return '['+v.map(webCanonical).join(',')+']';if(v!==null&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+webCanonical(v[k])).join(',')+'}';return JSON.stringify(v);}
+async function webMetricFields(r,tag,page,jsonText){
+ const fields=webContinuityFields(r,tag,page);
+ if(!fields||!r.web_execution?.supported?.includes('metrica_por_exemplos'))return null;
+ if(typeof jsonText!=='string'||new TextEncoder().encode(jsonText).length>10000)throw Error('Contrato muito extenso.');
+ const c=JSON.parse(jsonText);
+ if(!c||Object.keys(c).sort().join(',')!=='holdout,request,review'||c.request?.operation!=='metrica_html'||c.request?.page!==page||!Array.isArray(c.review)||!c.review.length||!Array.isArray(c.holdout)||!c.holdout.length)throw Error('O contrato dos exemplos não corresponde à página escolhida.');
+ const payload=JSON.parse(fields.relatorio);payload.operation='metrica_html';payload.contrato=c;payload.contrato_sha256=await digestText(webCanonical(c));
+ fields.relatorio=JSON.stringify(payload);if(new TextEncoder().encode(fields.relatorio).length>12000)throw Error('Contrato muito extenso.');
+ return fields;
+}
 function mostrarWebContinuity(r,tag){
  const pages=r?.web_route?.pages;
  if(!Array.isArray(pages)||!pages.length||!webContinuityFields(r,tag,pages[0]))return false;
  const box=$id('jlNextStep');if(!box)return false;box.hidden=false;
  const choose=el('select','');choose.setAttribute('aria-label','Página que será ajustada');choose.append(repoOption('','Escolha uma página'));
  for(const p of pages)if(webContinuityFields(r,tag,p))choose.append(repoOption(p,p));
- const note=el('label',''),check=el('input','');note.className='check jl-review-expectation';check.type='checkbox';check.id='jlWebScopeConfirmed';note.htmlFor=check.id;note.append(check,document.createTextNode(' O ajuste de acessibilidade corresponde ao meu pedido (foco, zoom, rótulos existentes e movimento reduzido).'));
+ const operation=el('select','');operation.setAttribute('aria-label','Tipo de solução');operation.append(repoOption('acessibilidade_html','Acessibilidade da página'));
+ const metric=r.web_execution?.supported?.includes('metrica_por_exemplos')===true;if(metric)operation.append(repoOption('metrica_html','Indicador por exemplos (contrato técnico)'));
+ const contractBox=el('section','');contractBox.hidden=true;const contractInput=el('textarea','');contractInput.setAttribute('aria-label','Contrato técnico de exemplos');contractInput.rows=5;contractInput.maxLength=10000;const load=el('input','');load.type='file';load.accept='.json,application/json';load.setAttribute('aria-label','Carregar contrato de exemplos');load.addEventListener('change',async()=>{const f=load.files?.[0];if(!f||f.size>10000)return;contractInput.value=await f.text();contractInput.dispatchEvent(new Event('input'));});contractBox.append(el('p','Selecione o contrato técnico preparado para esta missão, contendo as entradas e resultados esperados. Não insira dados reais.'),load,contractInput);
+ const note=el('label',''),check=el('input',''),consentText=document.createTextNode(' O ajuste de acessibilidade corresponde ao meu pedido (foco, zoom, rótulos existentes e movimento reduzido).');note.className='check jl-review-expectation';check.type='checkbox';check.id='jlWebScopeConfirmed';note.htmlFor=check.id;note.append(check,consentText);
  const button=el('button','Preparar versão temporária');button.type='button';button.className='primary';button.disabled=true;
- const enable=()=>{button.disabled=!check.checked||!choose.value;};check.addEventListener('change',enable);choose.addEventListener('change',enable);
+ const enable=()=>{button.disabled=!check.checked||!choose.value||(operation.value==='metrica_html'&&!contractInput.value.trim());};check.addEventListener('change',enable);choose.addEventListener('change',()=>{check.checked=false;enable()});contractInput.addEventListener('input',()=>{check.checked=false;enable()});operation.addEventListener('change',()=>{check.checked=false;contractBox.hidden=operation.value!=='metrica_html';consentText.textContent=contractBox.hidden?' O ajuste de acessibilidade corresponde ao meu pedido (foco, zoom, rótulos existentes e movimento reduzido).':' Os exemplos e resultados deste contrato correspondem ao meu pedido; autorizo somente a versão temporária.';enable()});
  button.addEventListener('click',async()=>{
-  const fields=webContinuityFields(r,tag,choose.value);
-  if(!fields||!check.checked||ghBusy||ghRequest||!key||!data)return;
+  if(!check.checked||ghBusy||ghRequest||!key||!data)return;
   button.disabled=true;
   try{
+   const fields=operation.value==='metrica_html'?await webMetricFields(r,tag,choose.value,contractInput.value):webContinuityFields(r,tag,choose.value);
+   if(!fields)throw Error('Escopo não homologado.');
    const owner=ownerOf(r)==='radar-regulatorio'?'organizacao':'pessoal';if(ghAccount!==owner)switchAccount(owner);
    assertResultAccount(r,owner,owner==='organizacao'?{nome:r.repositorio,id:r.repositorio_id}:null);
    ghTree={repositorio:r.repositorio,commit:r.commit_original,arquivos:[],automelhoria:false,conta:r.conta,conta_id:r.conta_id,repositorio_id:r.repositorio_id};
    await ghDispatch('propor',fields);
   }catch(e){txt('jlRepoMessage',String(e.message||e));enable();}
  });
- box.replaceChildren(el('h3','Solução disponível para avaliação'),el('p','Pedido preservado: '+r.pedido.objetivo),el('p','Escopo comprovado: melhorar a acessibilidade de uma página HTML sem alterar os scripts. Outras competências ainda não possuem continuidade operacional homologada para este pedido.'),choose,note,button,el('p','Se essa alternativa não atende ao pedido, não confirme. Nenhuma publicação será iniciada.'));
+ box.replaceChildren(el('h3','Solução disponível para avaliação'),el('p','Pedido preservado: '+r.pedido.objetivo),el('p','Escolha uma solução comprovada para esta página. O indicador requer um contrato de exemplos explícito. Nenhuma solução é aplicada sem sua confirmação.'),choose,operation,contractBox,note,button,el('p','Se essa alternativa não atende ao pedido, não confirme. Nenhuma publicação será iniciada.'));
  openGuide('jlReviewPanel');
  return true;
 }
